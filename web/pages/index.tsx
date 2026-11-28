@@ -2209,7 +2209,7 @@ Capabilities:
             {/* Right Sidebar: Dedicated Chat Window */}
             <div
               style={{ width: chatSidebarWidth }}
-              className="flex flex-col bg-zinc-900/90 border-l border-zinc-800 shrink-0 h-full overflow-hidden select-text"
+              className="flex flex-col bg-zinc-900/90 border-l border-zinc-800 shrink-0 h-full overflow-hidden select-text selection:bg-blue-500/40 selection:text-white"
             >
               <div className="h-12 border-b border-zinc-800 px-3 flex items-center justify-between gap-2 bg-zinc-900 shrink-0">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2276,10 +2276,10 @@ Capabilities:
                         </div>
                       )}
                       <div
-                        className={`rounded-2xl px-3.5 py-2.5 text-xs max-w-[92%] leading-relaxed ${
+                        className={`rounded-2xl px-3.5 py-2.5 text-sm max-w-[92%] leading-relaxed selection:bg-blue-500/40 selection:text-white ${
                           msg.sender === "user"
-                            ? "bg-white text-black font-medium shadow"
-                            : "bg-zinc-800/80 text-zinc-200 border border-zinc-700/60 shadow-sm"
+                            ? "bg-white text-black font-medium shadow selection:bg-blue-500/30 selection:text-black"
+                            : "bg-zinc-800/80 text-zinc-100 border border-zinc-700/60 shadow-sm"
                         }`}
                       >
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
@@ -2324,7 +2324,7 @@ Capabilities:
                     }}
                     rows={2}
                     placeholder="Paste a CCTV URL, attach a video, or describe what to track..."
-                    className="w-full bg-transparent border-none outline-none text-xs text-zinc-100 placeholder-zinc-500 resize-none px-1"
+                    className="w-full bg-transparent border-none outline-none text-sm text-zinc-100 placeholder-zinc-500 resize-none px-1 selection:bg-blue-500/40 selection:text-white"
                   />
                   <div className="flex items-center justify-between pt-1 border-t border-zinc-700/50">
                     <label className="cursor-pointer p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-700/60 transition-colors" title="Attach video">
