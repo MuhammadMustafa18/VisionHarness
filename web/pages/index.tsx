@@ -2362,30 +2362,30 @@ Capabilities:
           onClick={() => setShowNewChatModal(false)}
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
         >
-          <div
+            <div
             onClick={e => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-[#111215] border border-zinc-800/90 shadow-2xl overflow-hidden"
+            className="w-full max-w-md rounded-2xl bg-black border border-zinc-800 shadow-2xl overflow-hidden"
           >
             {/* Header */}
-            <div className="px-5 pt-5 pb-4 flex items-start justify-between gap-3 border-b border-zinc-800/70">
+            <div className="px-5 pt-5 pb-4 flex items-start justify-between gap-3 border-b border-zinc-900">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
-                  <Radio className="w-4 h-4 text-white" />
+                <div className="w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-center shrink-0">
+                  <Radio className="w-4 h-4 text-zinc-200" />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm font-semibold text-white tracking-tight">Live stream active</h3>
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-zinc-800 border border-zinc-700/70 text-[10px] font-mono text-zinc-200">
-                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-300">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                       LIVE
                     </span>
                   </div>
-                  <p className="text-xs text-zinc-400 truncate mt-0.5">{liveCameraLabel}</p>
+                  <p className="text-xs text-zinc-500 truncate mt-0.5">{liveCameraLabel}</p>
                 </div>
               </div>
               <button
                 onClick={() => setShowNewChatModal(false)}
-                className="p-1 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800/80 transition-colors"
+                className="p-1 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900 transition-colors"
                 aria-label="Close"
               >
                 <X className="w-4 h-4" />
@@ -2393,20 +2393,20 @@ Capabilities:
             </div>
 
             {/* Action Options */}
-            <div className="p-4 space-y-2.5">
+            <div className="p-4 space-y-2.5 bg-black">
               <button
                 onClick={() => {
                   setShowNewChatModal(false);
                   handleNewLiveChat();
                 }}
-                className="w-full p-3.5 rounded-xl bg-white hover:bg-zinc-200 text-left transition-colors flex items-start gap-3 group"
+                className="w-full p-3.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-left transition-colors flex items-start gap-3"
               >
-                <div className="w-8 h-8 rounded-lg bg-black/10 flex items-center justify-center shrink-0 mt-0.5">
-                  <Play className="w-3.5 h-3.5 text-black" />
+                <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0 mt-0.5">
+                  <Play className="w-3.5 h-3.5 text-zinc-200" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-black">Keep monitoring in background</div>
-                  <div className="text-[11px] text-zinc-700 mt-0.5">
+                  <div className="text-xs font-semibold text-white">Keep monitoring in background</div>
+                  <div className="text-[11px] text-zinc-500 mt-0.5">
                     Alerts and tracking stay active while you open a new chat.
                   </div>
                 </div>
@@ -2418,9 +2418,9 @@ Capabilities:
                   await handleStopTabShare();
                   handleNewLiveChat();
                 }}
-                className="w-full p-3.5 rounded-xl bg-zinc-900/90 hover:bg-red-500/10 border border-zinc-800 hover:border-red-500/40 text-left transition-colors flex items-start gap-3 group"
+                className="w-full p-3.5 rounded-xl bg-zinc-950 hover:bg-red-950/30 border border-zinc-800 hover:border-red-500/40 text-left transition-colors flex items-start gap-3 group"
               >
-                <div className="w-8 h-8 rounded-lg bg-red-500/15 border border-red-500/30 flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-8 h-8 rounded-lg bg-red-500/10 border border-red-500/30 flex items-center justify-center shrink-0 mt-0.5">
                   <Square className="w-3.5 h-3.5 text-red-400" />
                 </div>
                 <div className="min-w-0">
@@ -2433,10 +2433,10 @@ Capabilities:
             </div>
 
             {/* Footer */}
-            <div className="px-5 py-3 bg-zinc-950/60 border-t border-zinc-800/70 flex justify-end">
+            <div className="px-5 py-3 bg-black border-t border-zinc-900 flex justify-end">
               <button
                 onClick={() => setShowNewChatModal(false)}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-800/70 transition-colors"
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900 transition-colors"
               >
                 Cancel
               </button>
