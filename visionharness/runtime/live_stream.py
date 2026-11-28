@@ -22,6 +22,7 @@ from ultralytics import YOLO
 
 from visionharness.core.spec import WorkflowSpec, Point2D
 from visionharness.core.alert_store import add_alert, ALERTS_DIR
+from visionharness.core.event_log import log_event
 from visionharness.core.live_state import save_live_stream_state, update_live_alert_rule, remove_live_stream_state
 from visionharness.agent.grounding import ground_scene_with_vlm
 
@@ -286,11 +287,17 @@ class LiveCameraWorker:
 
             detections = sv.Detections.from_ultralytics(results)
             active_tids = []
+            primary_cls = (self.spec.detector.classes[0] if self.spec and self.spec.detector and self.spec.detector.classes else "object")
             if detections.tracker_id is not None:
-                for tid in detections.tracker_id:
+                for idx_t, tid in enumerate(detections.tracker_id):
                     tid_int = int(tid)
                     active_tids.append(tid_int)
-                    self.unique_track_ids.add(tid_int)
+                    if tid_int not in self.unique_track_ids:
+                        self.unique_track_ids.add(tid_int)
+                        cls_name = primary_cls
+                        if detections.class_id is not None and idx_t < len(detections.class_id) and self.model:
+                            cls_name = str(self.model.names.get(int(detections.class_id[idx_t]), primary_cls)).lower()
+                        log_event(self.session_id, "new_track", object_class=cls_name, count=1, meta={"track_id": tid_int})
 
             # Spatial trigger checks
             cur_inside_count = 0
@@ -320,12 +327,18 @@ class LiveCameraWorker:
                 self.last_wa_alert_time = time.time()
                 self._dispatch_whatsapp_alert(cur_inside_count, raw)
 
+            prev_in = self.in_count
+            prev_out = self.out_count
             total_in = 0
             total_out = 0
             for lz in self.line_zones:
                 lz.trigger(detections=detections)
                 total_in += int(getattr(lz, "in_count", 0))
                 total_out += int(getattr(lz, "out_count", 0))
+            if total_in > prev_in:
+                log_event(self.session_id, "line_in", object_class=primary_cls, count=total_in - prev_in)
+            if total_out > prev_out:
+                log_event(self.session_id, "line_out", object_class=primary_cls, count=total_out - prev_out)
             self.in_count = total_in
             self.out_count = total_out
 
