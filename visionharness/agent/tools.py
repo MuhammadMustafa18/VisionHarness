@@ -158,7 +158,9 @@ def _manage_live_stream(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -
             return {"error": "spec is required to update live stream."}
         spec = WorkflowSpec.model_validate(spec_dict)
         worker.update_spec(spec)
-        return {"status": "updated", "session_id": session_id}
+        dumped = spec.model_dump()
+        workspace["spec"] = dumped
+        return {"status": "updated", "session_id": session_id, "spec": dumped}
 
     if action == "stop":
         LiveStreamRegistry.stop(session_id)
@@ -313,6 +315,8 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         min_consecutive_frames=min_consecutive_frames,
         max_alerts=int(max_alerts) if max_alerts else None,
     )
+    if worker.spec:
+        workspace["spec"] = worker.spec.model_dump()
     return {
         "status": "armed",
         "session_id": session_id,
