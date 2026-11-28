@@ -14,6 +14,7 @@ from typing import Any, Dict
 from visionharness.agent.react_agent import execute_tool as execute_legacy_tool
 from visionharness.core.spec import WorkflowSpec
 from visionharness.core.alert_store import list_alerts as store_list_alerts
+from visionharness.core.event_log import query_events as store_query_events
 from visionharness.runtime.live_stream import LiveStreamRegistry
 from visionharness.runtime.camera_discovery import (
     discover_lan_cameras,
@@ -328,6 +329,16 @@ def _list_alerts(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[
     return {"status": "success", "count": len(alerts), "alerts": alerts}
 
 
+def _query_events(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
+    return store_query_events(
+        session_id=tool_input.get("session_id") or workspace.get("session_id"),
+        event_type=tool_input.get("event_type"),
+        object_class=tool_input.get("object_class"),
+        start_time=tool_input.get("start_time"),
+        end_time=tool_input.get("end_time"),
+    )
+
+
 def execute_vision_tool(tool_name: str, tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
     """Dispatch any VisionOps tool and return a JSON-serializable result dict."""
     if tool_name in LEGACY_TOOLS:
@@ -346,6 +357,8 @@ def execute_vision_tool(tool_name: str, tool_input: Dict[str, Any], workspace: D
         return _set_alert_rule(tool_input, workspace)
     if tool_name == "list_alerts":
         return _list_alerts(tool_input, workspace)
+    if tool_name == "query_events":
+        return _query_events(tool_input, workspace)
     if tool_name == "send_whatsapp_alert":
         return _send_whatsapp_alert(tool_input, workspace)
     if tool_name == "manage_workflows":

@@ -366,6 +366,23 @@ function buildVisionTools(workspaceRef) {
     ),
     makeVisionTool(
       {
+        name: "query_events",
+        label: "Query Time-Windowed Events",
+        description:
+          "Query timestamped live crossing/detection events (new_track, line_in, line_out) within an optional time window (e.g. end_time='4:55 PM' or start_time='14:00', end_time='16:00') and optional object_class (e.g. 'bottle', 'person', 'car').",
+        promptSnippet: "query_events: Count objects/crossings in a specific time window (e.g. before 4:55 PM)",
+        parameters: Type.Object({
+          object_class: Type.Optional(Type.String({ description: "Filter by COCO class, e.g. 'bottle', 'person', 'car'" })),
+          event_type: Type.Optional(Type.Union([Type.Literal("new_track"), Type.Literal("line_in"), Type.Literal("line_out")])),
+          start_time: Type.Optional(Type.String({ description: "Optional start time, e.g. '2:00 PM' or '14:00' or '2026-11-28 14:00:00'" })),
+          end_time: Type.Optional(Type.String({ description: "Optional end time, e.g. '4:55 PM' or '16:55' or '2026-11-28 16:55:00'" })),
+          session_id: Type.Optional(Type.String({ description: "Optional stream session ID" })),
+        }),
+      },
+      workspaceRef
+    ),
+    makeVisionTool(
+      {
         name: "list_alerts",
         label: "List Logged Alerts",
         description: "List recent real-time detection alerts (with timestamps, classes, counts, and screenshot URLs), optionally filtered by session_id or object_class.",
