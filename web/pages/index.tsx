@@ -892,6 +892,13 @@ Capabilities:
     const lastStatsMsg = [...messages].reverse().find(m => m.stats);
     const currentWorkspace = {
       ...workspaceState,
+      session_id: activeSessionId,
+      is_live: isLiveConnected || isTabSharing,
+      is_tab_sharing: isTabSharing,
+      live_camera_label: isLiveConnected ? liveCameraLabel : undefined,
+      live_fps: isLiveConnected ? liveFps : undefined,
+      has_zone: (workspaceState.spec?.zones?.length ?? 0) > 0,
+      has_line: (workspaceState.spec?.lines?.length ?? 0) > 0,
       video_path: activeVideoPath,
       video_url: activeVideoUrl,
       video_name: activeVideoName,
