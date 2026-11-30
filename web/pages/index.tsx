@@ -2351,14 +2351,28 @@ Capabilities:
                         }}
                       />
                     </label>
-                    <button
-                      type="submit"
-                      disabled={(!prompt.trim() && !videoFile) || isPlanning}
-                      className="px-3 py-1 rounded-lg bg-white hover:bg-zinc-200 text-black text-xs font-semibold flex items-center gap-1.5 transition-all disabled:opacity-40 shadow"
-                    >
-                      <span>Send</span>
-                      <Send className="w-3 h-3" />
-                    </button>
+                    {isPlanning ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          agentAbortRef.current?.abort();
+                          setIsPlanning(false);
+                        }}
+                        className="px-3 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-semibold flex items-center gap-1.5 transition-all"
+                      >
+                        <Square className="w-3 h-3" />
+                        <span>Stop</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="submit"
+                        disabled={!prompt.trim() && !videoFile}
+                        className="px-3 py-1 rounded-lg bg-white hover:bg-zinc-200 text-black text-xs font-semibold flex items-center gap-1.5 transition-all disabled:opacity-40 shadow"
+                      >
+                        <span>Send</span>
+                        <Send className="w-3 h-3" />
+                      </button>
+                    )}
                   </div>
                 </form>
               </div>
