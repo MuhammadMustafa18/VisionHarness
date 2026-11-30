@@ -220,18 +220,31 @@ class LiveCameraWorker:
                 self.line_zones.append(lz)
                 self.line_annotators.append(lza)
 
-    def _frame_grabber_loop(self):
-        """Continuous grabber loop to keep only the freshest frame (0 lag)."""
-        source = int(self.stream_url) if str(self.stream_url).isdigit() else self.stream_url
-        cap = cv2.VideoCapture(source)
-
-        # Optional buffer size optimization for OpenCV network streams
+    def _open_capture(self, source):
+        """Open VideoCapture with TCP RTSP transport and bounded timeouts."""
+        if isinstance(source, str) and (source.startswith("rtsp://") or source.startswith("http://") or source.startswith("https://")):
+            os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|stimeout;5000000"
+            cap = cv2.VideoCapture(source, cv2.CAP_FFMPEG)
+            cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000)
+            cap.set(cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000)
+        else:
+            cap = cv2.VideoCapture(source)
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        return cap
+
+    def _frame_grabber_loop(self):
+        """Continuous grabber loop with auto-reconnect on dropped RTSP/HTTP streams."""
+        source = int(self.stream_url) if str(self.stream_url).isdigit() else self.stream_url
+        cap = self._open_capture(source)
+        consecutive_failures = 0
 
         while self.is_running:
             if not cap.isOpened():
-                time.sleep(1.0)
-                cap = cv2.VideoCapture(source)
+                self.is_connected = False
+                time.sleep(1.5)
+                cap.release()
+                cap = self._open_capture(source)
+                consecutive_failures = 0
                 continue
 
             ret, frame = cap.read()
@@ -241,11 +254,22 @@ class LiveCameraWorker:
                     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                     time.sleep(0.03)
                     continue
-                time.sleep(0.1)
+                consecutive_failures += 1
+                if consecutive_failures >= 10:
+                    # Stream dropped/stalled — release and reconnect cleanly
+                    self.is_connected = False
+                    cap.release()
+                    time.sleep(1.5)
+                    cap = self._open_capture(source)
+                    consecutive_failures = 0
+                else:
+                    time.sleep(0.1)
                 continue
 
+            consecutive_failures = 0
             with self.lock:
                 self.last_raw_frame = frame
+                self._frame_seq += 1
                 self.is_connected = True
 
         cap.release()
