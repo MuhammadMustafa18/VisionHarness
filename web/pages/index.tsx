@@ -304,12 +304,19 @@ export default function VisionHarnessApp() {
               let ok = false;
               try {
                 if (blob) {
-                  const r = await fetch(`http://localhost:8000/api/live/${activeSessionId}/push-frame`, {
-                    method: "POST",
-                    headers: { "Content-Type": "image/jpeg" },
-                    body: blob,
-                  });
-                  ok = r.ok;
+                  const ctl = new AbortController();
+                  const tId = window.setTimeout(() => ctl.abort(), 2500);
+                  try {
+                    const r = await fetch(`http://localhost:8000/api/live/${activeSessionId}/push-frame`, {
+                      method: "POST",
+                      headers: { "Content-Type": "image/jpeg" },
+                      body: blob,
+                      signal: ctl.signal,
+                    });
+                    ok = r.ok;
+                  } finally {
+                    window.clearTimeout(tId);
+                  }
                 }
               } catch {
                 // ignore transient frame push errors
