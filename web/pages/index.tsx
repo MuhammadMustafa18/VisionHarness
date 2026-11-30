@@ -2133,6 +2133,11 @@ Capabilities:
                       <img
                         src={`http://localhost:8000/api/live/${activeSessionId}/feed?t=${liveFeedNonce}`}
                         alt="Live Stream Feed"
+                        onError={() => {
+                          if (isLiveConnected) {
+                            window.setTimeout(() => setLiveFeedNonce(Date.now()), 1500);
+                          }
+                        }}
                         className="w-full h-full object-cover select-none"
                       />
                       <div className="absolute top-4 left-4 p-3 rounded-xl bg-black/80 backdrop-blur-md border border-zinc-700/80 min-w-[200px] space-y-1.5 shadow-2xl pointer-events-none select-none">
