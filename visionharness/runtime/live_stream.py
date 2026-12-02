@@ -77,6 +77,7 @@ class LiveCameraWorker:
         self.alert_rule: Optional[Dict[str, Any]] = None
         self.last_rule_alert_time = 0.0
         self.rule_consecutive_hits = 0
+        self.rule_first_seen_time: Optional[float] = None
         self.rule_alerts_fired = 0
 
     def set_alert_rule(
@@ -86,6 +87,7 @@ class LiveCameraWorker:
         label: str = "",
         min_confidence: float = 0.55,
         min_consecutive_frames: int = 3,
+        min_duration_sec: float = 0.0,
         max_alerts: Optional[int] = None,
     ) -> Dict[str, Any]:
         """Arm a real-time object detection alert rule on this live stream."""
@@ -97,10 +99,12 @@ class LiveCameraWorker:
                 "label": label or f"Alert on {', '.join(norm_classes)}",
                 "min_confidence": max(0.1, min(0.99, float(min_confidence))),
                 "min_consecutive_frames": max(1, int(min_consecutive_frames)),
+                "min_duration_sec": max(0.0, float(min_duration_sec)),
                 "max_alerts": int(max_alerts) if max_alerts and int(max_alerts) > 0 else None,
             }
             self.last_rule_alert_time = 0.0
             self.rule_consecutive_hits = 0
+            self.rule_first_seen_time = None
             self.rule_alerts_fired = 0
             # Focus YOLO detector strictly on the alerted classes (no distracting extra boxes)
             if self.spec and self.spec.detector:
@@ -399,19 +403,27 @@ class LiveCameraWorker:
                     if cname in target_set and float(conf) >= min_conf:
                         matched.append(cname)
 
+                now_ts = time.time()
                 if matched:
                     self.rule_consecutive_hits += 1
+                    if self.rule_first_seen_time is None:
+                        self.rule_first_seen_time = now_ts
                 else:
                     self.rule_consecutive_hits = 0
+                    self.rule_first_seen_time = None
 
-                now_ts = time.time()
+                min_dur = float(rule.get("min_duration_sec", 0.0))
+                held_sec = (now_ts - self.rule_first_seen_time) if self.rule_first_seen_time is not None else 0.0
+
                 if (
                     matched
                     and self.rule_consecutive_hits >= min_frames
+                    and held_sec >= min_dur
                     and (now_ts - self.last_rule_alert_time) >= rule.get("cooldown_sec", 15.0)
                 ):
                     self.last_rule_alert_time = now_ts
                     self.rule_consecutive_hits = 0
+                    self.rule_first_seen_time = None
                     os.makedirs(ALERTS_DIR, exist_ok=True)
                     snap_name = f"alert_{self.session_id}_{int(now_ts * 1000)}.jpg"
                     snap_path = os.path.join(ALERTS_DIR, snap_name)
