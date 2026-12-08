@@ -80,7 +80,7 @@ export function detectAgyStatus(forceRefresh = false) {
   try {
     const out = execFileSync(bin, ["models"], {
       encoding: "utf8",
-      timeout: 6000,
+      timeout: 12000,
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
     authenticated = true;
