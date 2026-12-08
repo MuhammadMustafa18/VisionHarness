@@ -2102,15 +2102,15 @@ Capabilities:
       <aside className={`relative overflow-hidden vh-sidebar-glass flex flex-col justify-between select-none shrink-0 h-full transition-[width] duration-200 z-20 ${
         sidebarCollapsed ? "w-16" : "w-60"
       }`}>
-        {/* Subtle ambient sheen behind sidebar glass so refraction has depth without blue tint */}
+        {/* Specular smoked-glass refraction backdrop */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-10 opacity-45"
+          className="pointer-events-none absolute inset-0 -z-10 opacity-75"
           style={{
             background:
               theme === "light"
-                ? "radial-gradient(circle at 20% 15%, rgba(0,122,255,0.16), transparent 55%), radial-gradient(circle at 80% 85%, rgba(255,95,125,0.14), transparent 55%)"
-                : "radial-gradient(circle at 25% 15%, rgba(255,255,255,0.07), transparent 55%), radial-gradient(circle at 80% 85%, rgba(255,255,255,0.04), transparent 55%)",
+                ? "radial-gradient(ellipse at 20% 10%, rgba(0,122,255,0.22), transparent 52%), radial-gradient(ellipse at 85% 90%, rgba(255,95,125,0.18), transparent 52%)"
+                : "radial-gradient(ellipse at 18% 8%, rgba(255,255,255,0.13), transparent 48%), radial-gradient(ellipse at 85% 88%, rgba(255,255,255,0.08), transparent 52%)",
           }}
         />
         <div className="flex flex-col min-h-0 flex-1">
@@ -3218,12 +3218,22 @@ Capabilities:
               }`}
             />
 
-            {/* Right Sidebar: Floating Rounded Panel (Dark Liquid Glass in dark mode, solid white in light mode) */}
+            {/* Right Sidebar: Floating Rounded Panel (Smoked Black Liquid Glass in dark mode, solid white in light mode) */}
             <div className="p-2.5 pl-1 shrink-0 h-full flex bg-[#09090b]">
             <div
               style={{ width: chatSidebarWidth }}
               className="relative vh-chat-panel flex flex-col rounded-[22px] h-full overflow-hidden select-text selection:bg-white/20 selection:text-white"
             >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 -z-10"
+                style={{
+                  background:
+                    theme === "light"
+                      ? "none"
+                      : "radial-gradient(ellipse at 80% 0%, rgba(255,255,255,0.09), transparent 46%), radial-gradient(ellipse at 15% 100%, rgba(255,255,255,0.05), transparent 50%)",
+                }}
+              />
               <div className="h-12 border-b border-white/[0.07] px-4 flex items-center justify-between gap-2 shrink-0">
                 <span className="text-[13px] font-medium text-zinc-200 truncate">
                   {showChatHistory ? "Chats" : (activeSession?.name || "Live CCTV Stream")}
