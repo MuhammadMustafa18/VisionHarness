@@ -318,6 +318,15 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     if action == "clear":
         worker.clear_alert_rule()
         return {"status": "cleared", "session_id": session_id}
+    if action == "list":
+        rules = worker.list_alert_rules()
+        return {"status": "ok", "session_id": session_id, "count": len(rules), "rules": rules}
+    if action == "remove":
+        rid = (tool_input.get("rule_id") or "").strip()
+        if not rid:
+            return {"error": "rule_id is required when action='remove'."}
+        removed = worker.remove_alert_rule(rid)
+        return {"status": "removed" if removed else "not_found", "rule_id": rid, "rules": worker.list_alert_rules()}
 
     classes = tool_input.get("classes") or ["person"]
     if isinstance(classes, str):
@@ -329,10 +338,15 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     min_duration_sec = float(tool_input.get("min_duration_sec") or 0.0)
     max_alerts = tool_input.get("max_alerts")
     zone_only = bool(tool_input.get("zone_only", False))
+    zone_name = tool_input.get("zone_name")
     line_trigger = tool_input.get("line_trigger")
     min_count = max(1, int(tool_input.get("min_count") or 1))
     alert_on_absence = bool(tool_input.get("alert_on_absence", False))
     active_hours = tool_input.get("active_hours")
+    verify_prompt = tool_input.get("verify_prompt")
+    record_clip = bool(tool_input.get("record_clip", True))
+    rule_id = tool_input.get("rule_id")
+    append = action == "add"
 
     rule = worker.set_alert_rule(
         classes=classes,
@@ -343,18 +357,25 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         min_duration_sec=min_duration_sec,
         max_alerts=int(max_alerts) if max_alerts else None,
         zone_only=zone_only,
+        zone_name=zone_name,
         line_trigger=line_trigger,
         min_count=min_count,
         alert_on_absence=alert_on_absence,
         active_hours=active_hours,
+        verify_prompt=verify_prompt,
+        record_clip=record_clip,
+        append=append,
+        rule_id=rule_id,
     )
     if worker.spec:
         workspace["spec"] = worker.spec.model_dump()
+    all_rules = worker.list_alert_rules()
     return {
         "status": "armed",
         "session_id": session_id,
         "rule": rule,
-        "message": f"Real-time alert armed for {rule['classes']} (cooldown {rule['cooldown_sec']}s). Alerts with screenshots will appear in the Alerts tab.",
+        "total_rules": len(all_rules),
+        "message": f"Real-time alert '{rule['rule_id']}' armed for {rule['classes']} ({len(all_rules)} active rule(s)). Snapshots and MP4 clips will appear in Alerts.",
     }
 
 
