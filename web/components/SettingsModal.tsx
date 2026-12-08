@@ -12,12 +12,17 @@ import {
   Sparkles,
   Terminal,
   Shield,
+  Sun,
+  Moon,
+  Palette,
 } from "lucide-react";
 import { DEFAULT_API_BASE, getServerConfig } from "@/lib/api";
 
 export interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
+  theme: "dark" | "light";
+  onChangeTheme: (t: "dark" | "light") => void;
   // Server / VPS state
   serverMode: "local" | "remote";
   setServerMode: (m: "local" | "remote") => void;
@@ -61,11 +66,13 @@ export interface SettingsModalProps {
   onSaveNotifConfig: () => Promise<void>;
 }
 
-type SettingsSection = "providers" | "server" | "notifications";
+type SettingsSection = "providers" | "appearance" | "server" | "notifications";
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   onClose,
+  theme,
+  onChangeTheme,
   serverMode,
   setServerMode,
   serverUrlInput,
@@ -113,6 +120,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const navGroups = useMemo(
     () => [
       {
+        label: "General",
+        items: [
+          { id: "appearance" as SettingsSection, title: "Appearance", icon: Palette },
+        ],
+      },
+      {
         label: "Agents",
         items: [
           { id: "providers" as SettingsSection, title: "Providers", icon: Bot },
@@ -144,6 +157,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const sectionLabel =
     section === "providers"
       ? "Providers"
+      : section === "appearance"
+      ? "Appearance"
       : section === "server"
       ? "Server & VPS"
       : "Notifications";
@@ -331,6 +346,80 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span>{activeHostLabel}</span>
               </button>
             </div>
+
+            {/* ================================================================= */}
+            {/* SECTION 0: APPEARANCE (Dark vs iOS Light)                         */}
+            {/* ================================================================= */}
+            {section === "appearance" && (
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-sm font-medium text-zinc-100">Appearance</h2>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    Choose between Carbon Graphite Dark and Apple iOS-inspired Light mode.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onChangeTheme("dark")}
+                    className={`p-4 rounded-xl border text-left transition-colors space-y-2.5 ${
+                      theme === "dark"
+                        ? "bg-white/[0.06] border-blue-500/70"
+                        : "bg-[#0d0d10] border-white/[0.08] hover:border-white/[0.16]"
+                    }`}
+                  >
+                    <div className="h-20 rounded-lg bg-[#09090b] border border-white/[0.1] p-2.5 flex flex-col justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-[#FF3B30]" />
+                        <span className="w-10 h-1.5 rounded bg-white/20" />
+                      </div>
+                      <div className="flex justify-end">
+                        <span className="w-14 h-4 rounded-full bg-[#0A84FF]" />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-xs font-medium text-zinc-100">
+                        <Moon className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <span>Graphite Dark</span>
+                      </div>
+                      {theme === "dark" && (
+                        <span className="text-[10.5px] font-mono text-blue-400">Active</span>
+                      )}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onChangeTheme("light")}
+                    className={`p-4 rounded-xl border text-left transition-colors space-y-2.5 ${
+                      theme === "light"
+                        ? "bg-white/[0.06] border-blue-500/70"
+                        : "bg-[#0d0d10] border-white/[0.08] hover:border-white/[0.16]"
+                    }`}
+                  >
+                    <div className="h-20 rounded-lg bg-[#f2f2f7] border border-black/10 p-2.5 flex flex-col justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-[#FF3B30]" />
+                        <span className="w-10 h-1.5 rounded bg-black/15" />
+                      </div>
+                      <div className="flex justify-end">
+                        <span className="w-14 h-4 rounded-full bg-[#007AFF]" />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-xs font-medium text-zinc-100">
+                        <Sun className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <span>iOS Light</span>
+                      </div>
+                      {theme === "light" && (
+                        <span className="text-[10.5px] font-mono text-blue-400">Active</span>
+                      )}
+                    </div>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* ================================================================= */}
             {/* SECTION 1: PROVIDERS (Split Master-Detail like t3code screenshot) */}
