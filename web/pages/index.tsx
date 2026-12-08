@@ -731,6 +731,7 @@ export default function VisionHarnessApp() {
   const [liveHealthStatus, setLiveHealthStatus] = useState<"online" | "reconnecting" | "offline">("online");
   const [liveFrameAgeSec, setLiveFrameAgeSec] = useState(0);
   const [liveDetectorClasses, setLiveDetectorClasses] = useState<string[]>(["person"]);
+  const [liveDetectorConfidence, setLiveDetectorConfidence] = useState<number>(0.25);
   const [showClassDropdown, setShowClassDropdown] = useState(false);
   const [newClassInput, setNewClassInput] = useState("");
   const [updatingClasses, setUpdatingClasses] = useState(false);
@@ -1210,20 +1211,23 @@ Capabilities:
     return () => clearInterval(interval);
   }, [isLiveWorkspace, isLiveConnected, activeSessionId]);
 
-  const handleUpdateDetectorClasses = async (nextClasses: string[]) => {
+  const pushLiveDetectorSpec = async (nextClasses: string[], nextConfidence: number) => {
     const cleaned = Array.from(
       new Set(nextClasses.map(c => c.trim().toLowerCase()).filter(Boolean))
     );
     if (cleaned.length === 0) return;
+    const clampedConf = Math.min(0.95, Math.max(0.05, Number(nextConfidence) || 0.25));
     setUpdatingClasses(true);
     setLiveDetectorClasses(cleaned);
+    setLiveDetectorConfidence(clampedConf);
     const baseSpec = workspaceState.spec || {};
     const updatedSpec = {
       id: baseSpec.id || `live_${activeSessionId}`,
       name: liveCameraLabel || baseSpec.name || "Live CCTV Stream",
       detector: {
-        ...(baseSpec.detector || { model: "yolo11n.pt", confidence: 0.25 }),
+        ...(baseSpec.detector || { model: "yolo11n.pt" }),
         classes: cleaned,
+        confidence: clampedConf,
       },
       tracker: baseSpec.tracker || { tracker_type: "bytetrack" },
       zones: baseSpec.zones || [],
@@ -1241,11 +1245,14 @@ Capabilities:
       });
       refreshLiveWall();
     } catch (err) {
-      console.warn("Failed to update live classes:", err);
+      console.warn("Failed to update live detector config:", err);
     } finally {
       setUpdatingClasses(false);
     }
   };
+
+  const handleUpdateDetectorClasses = (nextClasses: string[]) =>
+    pushLiveDetectorSpec(nextClasses, liveDetectorConfidence);
 
   const handleNewLiveChat = () => {
     const newId = `wf_live_${Date.now()}`;
@@ -3108,6 +3115,41 @@ Capabilities:
                                 );
                               })()}
                             </form>
+
+                            <div className="pt-2 border-t border-white/[0.08] space-y-1.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-medium text-zinc-400">
+                                  Confidence
+                                </span>
+                                <span className="text-[11px] font-mono tabular-nums text-zinc-200">
+                                  {Math.round(liveDetectorConfidence * 100)}%
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0.05}
+                                max={0.95}
+                                step={0.05}
+                                value={liveDetectorConfidence}
+                                onChange={e => {
+                                  const val = parseFloat(e.target.value);
+                                  setLiveDetectorConfidence(val);
+                                }}
+                                onMouseUp={e =>
+                                  pushLiveDetectorSpec(
+                                    liveDetectorClasses,
+                                    parseFloat((e.target as HTMLInputElement).value)
+                                  )
+                                }
+                                onTouchEnd={e =>
+                                  pushLiveDetectorSpec(
+                                    liveDetectorClasses,
+                                    parseFloat((e.target as HTMLInputElement).value)
+                                  )
+                                }
+                                className="w-full accent-[#0A84FF] cursor-pointer h-1.5"
+                              />
+                            </div>
                           </div>
                         )}
                       </div>
