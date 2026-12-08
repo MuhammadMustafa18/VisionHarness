@@ -364,16 +364,16 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
     <div className={`flex flex-col gap-2 ${className}`}>
       {/* Multi-Zone Pills Bar (shown in polygon mode) */}
       {mode === "polygon" && (
-        <div className="flex flex-wrap items-center gap-1.5 px-1 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5 px-1 text-xs">
           {zones.map((z, idx) => (
             <div key={`${z.name}-${idx}`} className="inline-flex items-center">
               <button
                 type="button"
                 onClick={() => setActiveZoneIdx(idx)}
-                className={`px-2.5 py-1 rounded-lg font-medium border transition-colors ${
+                className={`h-7 px-2.5 rounded-lg font-medium border transition-colors ${
                   idx === safeZoneIdx
-                    ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
-                    : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                    ? "bg-white/[0.08] border-white/[0.16] text-zinc-100"
+                    : "bg-[#101014] border-white/[0.07] text-zinc-400 hover:text-zinc-200"
                 }`}
               >
                 {z.name || `zone_${idx + 1}`}
@@ -383,7 +383,7 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
                   type="button"
                   onClick={() => handleDeleteZone(idx)}
                   title="Delete this zone"
-                  className="ml-1 px-1.5 py-1 rounded-lg bg-zinc-900 hover:bg-red-500/20 border border-zinc-800 hover:border-red-500/40 text-zinc-500 hover:text-red-300 transition-colors"
+                  className="ml-1 h-7 px-1.5 rounded-lg bg-[#101014] hover:bg-red-500/15 border border-white/[0.07] hover:border-red-500/35 text-zinc-500 hover:text-red-300 transition-colors"
                 >
                   ×
                 </button>
@@ -393,9 +393,9 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
           <button
             type="button"
             onClick={handleAddZone}
-            className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-200 font-medium transition-colors"
+            className="h-7 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-300 font-medium transition-colors"
           >
-            + Add Zone
+            + Add zone
           </button>
         </div>
       )}
