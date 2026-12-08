@@ -352,6 +352,84 @@ export default function VisionHarnessApp() {
   const [isTabSharing, setIsTabSharing] = useState(false);
   const [liveFeedNonce, setLiveFeedNonce] = useState(0);
   const [showNewChatModal, setShowNewChatModal] = useState(false);
+  const [showProviderModal, setShowProviderModal] = useState(false);
+  const [activeProvider, setActiveProvider] = useState<"pi" | "antigravity" | "native">("pi");
+  const [providerInfo, setProviderInfo] = useState<any>(null);
+  const [cfgAnthropicBase, setCfgAnthropicBase] = useState("");
+  const [cfgAnthropicKey, setCfgAnthropicKey] = useState("");
+  const [cfgAnthropicModel, setCfgAnthropicModel] = useState("");
+  const [cfgGeminiKey, setCfgGeminiKey] = useState("");
+  const [providerSaving, setProviderSaving] = useState(false);
+  const [providerFeedback, setProviderFeedback] = useState<string | null>(null);
+
+  const refreshProviderStatus = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/providers`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setProviderInfo(data);
+      const p = (data.active_provider || "pi").toLowerCase();
+      if (p === "pi" || p === "antigravity" || p === "native") {
+        setActiveProvider(p);
+      }
+      if (data.byok) {
+        setCfgAnthropicBase(data.byok.anthropic_base_url || "");
+        setCfgAnthropicModel(data.byok.anthropic_model || "");
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    refreshProviderStatus();
+  }, []);
+
+  const handleSaveProviderConfig = async (nextProvider?: "pi" | "antigravity" | "native") => {
+    const target = nextProvider || activeProvider;
+    setProviderSaving(true);
+    setProviderFeedback(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/providers/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: target,
+          anthropic_base_url: cfgAnthropicBase || undefined,
+          anthropic_auth_token: cfgAnthropicKey || undefined,
+          anthropic_model: cfgAnthropicModel || undefined,
+          gemini_api_key: cfgGeminiKey || undefined,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.text();
+        setProviderFeedback(`Error: ${err}`);
+      } else {
+        setActiveProvider(target);
+        setCfgAnthropicKey("");
+        setCfgGeminiKey("");
+        setProviderFeedback("Saved and reloaded.");
+        await refreshProviderStatus();
+      }
+    } catch (e: any) {
+      setProviderFeedback(`Failed: ${e?.message || e}`);
+    } finally {
+      setProviderSaving(false);
+    }
+  };
+
+  const handleAgyLogin = async () => {
+    setProviderFeedback(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/providers/antigravity/login`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setProviderFeedback(data.detail || data.error || "Could not launch agy login.");
+      } else {
+        setProviderFeedback("Opened Antigravity sign-in window. Complete Google login there, then click Use Antigravity.");
+      }
+    } catch (e: any) {
+      setProviderFeedback(`Login error: ${e?.message || e}`);
+    }
+  };
   const tabShareRef = useRef<{ stream: MediaStream | null; timer: number | null; video: HTMLVideoElement | null }>({
     stream: null,
     timer: null,
@@ -1766,8 +1844,28 @@ Capabilities:
           </div>
         </div>
 
-        {/* Bottom Actions: Trash & Collapse (Flow Style) */}
+        {/* Bottom Actions: Provider Settings, Trash & Collapse (Flow Style) */}
         <div className="p-3 border-t border-zinc-900/90 space-y-1 shrink-0">
+          <button
+            onClick={() => {
+              setProviderFeedback(null);
+              refreshProviderStatus();
+              setShowProviderModal(true);
+            }}
+            className="w-full flex items-center gap-3.5 px-3 py-2 rounded-xl text-sm font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors text-left"
+            title="Agent Provider & Auth (BYO Subscription / API Key)"
+          >
+            <Settings className="w-4 h-4 shrink-0 text-zinc-400" />
+            {!sidebarCollapsed && (
+              <div className="flex items-center justify-between flex-1 min-w-0">
+                <span className="truncate">Provider</span>
+                <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-zinc-800/80 text-zinc-300">
+                  {activeProvider === "antigravity" ? "AGY" : activeProvider === "native" ? "Native" : "Pi"}
+                </span>
+              </div>
+            )}
+          </button>
+
           <button
             onClick={async () => {
               if (confirm("Clear local chat history and reset agent memory?")) {
@@ -2591,6 +2689,233 @@ Capabilities:
           </div>
         )}
       </main>
+
+      {/* Agent Provider & Auth Settings Modal (BYO Antigravity Subscription / BYOK) */}
+      {showProviderModal && (
+        <div
+          onClick={() => setShowProviderModal(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl bg-black border border-zinc-800 shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 pt-5 pb-4 flex items-start justify-between gap-3 border-b border-zinc-900">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-center shrink-0">
+                  <Settings className="w-4 h-4 text-zinc-200" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-white tracking-tight">Agent Provider &amp; Auth</h3>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    Bring your own Antigravity subscription (ACP) or API key (BYOK).
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowProviderModal(false)}
+                className="p-1 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900 transition-colors"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3 max-h-[75vh] overflow-y-auto">
+              {/* Provider Cards */}
+              <div className="grid grid-cols-1 gap-2">
+                {/* Antigravity ACP (BYO Subscription) */}
+                <button
+                  type="button"
+                  onClick={() => setActiveProvider("antigravity")}
+                  className={`p-3.5 rounded-xl border text-left transition-colors ${
+                    activeProvider === "antigravity"
+                      ? "bg-zinc-900 border-emerald-500/60"
+                      : "bg-zinc-950 border-zinc-800 hover:border-zinc-700"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-white">Antigravity Subscription (ACP)</span>
+                    <span
+                      className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+                        providerInfo?.antigravity?.installed
+                          ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-300"
+                          : "bg-zinc-900 border-zinc-700 text-zinc-400"
+                      }`}
+                    >
+                      {providerInfo?.antigravity?.installed
+                        ? `agy ${providerInfo.antigravity.version || "detected"}`
+                        : "agy not found"}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    Uses your signed-in Google Antigravity account via official <span className="font-mono text-zinc-300">agy acp</span> with all 19 VisionOps MCP tools.
+                  </p>
+                </button>
+
+                {/* Pi Agent (BYOK) */}
+                <button
+                  type="button"
+                  onClick={() => setActiveProvider("pi")}
+                  className={`p-3.5 rounded-xl border text-left transition-colors ${
+                    activeProvider === "pi"
+                      ? "bg-zinc-900 border-emerald-500/60"
+                      : "bg-zinc-950 border-zinc-800 hover:border-zinc-700"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-white">Pi Agent Harness (BYOK)</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300">
+                      {providerInfo?.byok?.has_anthropic_key || providerInfo?.byok?.has_gemini_key
+                        ? "Key configured"
+                        : "Needs key"}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    Mature Pi coding-agent runtime backed by your Anthropic-compatible or Gemini API key.
+                  </p>
+                </button>
+
+                {/* Native Python Fallback */}
+                <button
+                  type="button"
+                  onClick={() => setActiveProvider("native")}
+                  className={`p-3.5 rounded-xl border text-left transition-colors ${
+                    activeProvider === "native"
+                      ? "bg-zinc-900 border-emerald-500/60"
+                      : "bg-zinc-950 border-zinc-800 hover:border-zinc-700"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-white">Native Python Harness (BYOK)</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-400">
+                      Zero-Node
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    Built-in Python streaming ReAct harness with automatic session compaction.
+                  </p>
+                </button>
+              </div>
+
+              {/* Antigravity Sign-In Controls */}
+              {activeProvider === "antigravity" && (
+                <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
+                  <div className="text-xs font-medium text-zinc-200">Antigravity Account Setup</div>
+                  <p className="text-[11px] text-zinc-400 leading-relaxed">
+                    Sign in once with your Google account using <span className="font-mono text-zinc-300">agy acp --login</span>. Credentials stay locally in your own Antigravity profile.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAgyLogin}
+                      disabled={!providerInfo?.antigravity?.installed}
+                      className="px-3 py-1.5 rounded-lg bg-white text-black hover:bg-zinc-200 disabled:opacity-40 text-xs font-semibold transition-colors"
+                    >
+                      Sign in with Google (agy)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={refreshProviderStatus}
+                      className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-300 transition-colors"
+                    >
+                      Re-check agy
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* BYOK Key Fields */}
+              {(activeProvider === "pi" || activeProvider === "native") && (
+                <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
+                  <div className="text-xs font-medium text-zinc-200">API Keys (saved locally to .env)</div>
+                  <div className="space-y-2">
+                    <div>
+                      <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
+                        Anthropic Base URL
+                      </label>
+                      <input
+                        type="text"
+                        value={cfgAnthropicBase}
+                        onChange={e => setCfgAnthropicBase(e.target.value)}
+                        placeholder="https://api.anthropic.com"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
+                          Anthropic Token {providerInfo?.byok?.has_anthropic_key ? "(set)" : ""}
+                        </label>
+                        <input
+                          type="password"
+                          value={cfgAnthropicKey}
+                          onChange={e => setCfgAnthropicKey(e.target.value)}
+                          placeholder={providerInfo?.byok?.has_anthropic_key ? "•••••••• (leave blank to keep)" : "sk-ant-..."}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
+                          Model ID
+                        </label>
+                        <input
+                          type="text"
+                          value={cfgAnthropicModel}
+                          onChange={e => setCfgAnthropicModel(e.target.value)}
+                          placeholder="claude-sonnet-4-5"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
+                        Gemini API Key {providerInfo?.byok?.has_gemini_key ? "(set)" : "(optional)"}
+                      </label>
+                      <input
+                        type="password"
+                        value={cfgGeminiKey}
+                        onChange={e => setCfgGeminiKey(e.target.value)}
+                        placeholder={providerInfo?.byok?.has_gemini_key ? "•••••••• (leave blank to keep)" : "AIza..."}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {providerFeedback && (
+                <div className="text-xs px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300">
+                  {providerFeedback}
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3 bg-black border-t border-zinc-900 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-mono text-zinc-600 truncate">
+                {providerInfo?.env_path || ".env"}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowProviderModal(false)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900 transition-colors"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  disabled={providerSaving}
+                  onClick={() => handleSaveProviderConfig(activeProvider)}
+                  className="px-3.5 py-1.5 rounded-lg bg-white text-black hover:bg-zinc-200 disabled:opacity-50 text-xs font-semibold transition-colors"
+                >
+                  {providerSaving ? "Saving..." : `Use ${activeProvider === "antigravity" ? "Antigravity" : activeProvider === "native" ? "Native" : "Pi"}`}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* New Chat Confirmation Modal when a live stream is active */}
       {showNewChatModal && (
