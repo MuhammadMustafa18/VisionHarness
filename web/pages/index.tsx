@@ -3000,9 +3000,8 @@ Capabilities:
               {modelsInventory?.macros && (
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
                   <div className="vh-chat-panel rounded-[22px] p-4 space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                      <span>Model Disk Usage</span>
-                      <HardDrive className="w-3.5 h-3.5 text-[#0A84FF]" />
+                    <div className="text-[11px] text-zinc-400">
+                      Model Disk Usage
                     </div>
                     <div className="text-lg font-semibold text-zinc-100 tabular-nums">
                       {modelsInventory.macros.total_disk_mb} MB
@@ -3015,9 +3014,8 @@ Capabilities:
                   </div>
 
                   <div className="vh-chat-panel rounded-[22px] p-4 space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                      <span>Active Model RAM</span>
-                      <Activity className="w-3.5 h-3.5 text-emerald-400" />
+                    <div className="text-[11px] text-zinc-400">
+                      Active Model RAM
                     </div>
                     <div className="text-lg font-semibold text-zinc-100 tabular-nums">
                       ~{modelsInventory.macros.loaded_ram_mb} MB
@@ -3028,9 +3026,8 @@ Capabilities:
                   </div>
 
                   <div className="vh-chat-panel rounded-[22px] p-4 space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                      <span>System RAM</span>
-                      <Cpu className="w-3.5 h-3.5 text-[#0A84FF]" />
+                    <div className="text-[11px] text-zinc-400">
+                      System RAM
                     </div>
                     <div className="text-lg font-semibold text-zinc-100 tabular-nums">
                       {modelsInventory.macros.ram_available_gb != null
@@ -3045,9 +3042,8 @@ Capabilities:
                   </div>
 
                   <div className="vh-chat-panel rounded-[22px] p-4 space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                      <span>Compute Device</span>
-                      <Sparkles className="w-3.5 h-3.5 text-[#0A84FF]" />
+                    <div className="text-[11px] text-zinc-400">
+                      Compute Device
                     </div>
                     <div className="text-lg font-semibold text-zinc-100 truncate">
                       {modelsInventory.macros.device_name || "CPU"}
