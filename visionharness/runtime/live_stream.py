@@ -13,6 +13,7 @@ and telemetry feeds.
 
 import os
 import time
+import datetime
 import threading
 from typing import Optional, Dict, Any, Generator
 import cv2
@@ -25,6 +26,30 @@ from visionharness.core.alert_store import add_alert, ALERTS_DIR
 from visionharness.core.event_log import log_event
 from visionharness.core.live_state import save_live_stream_state, update_live_alert_rule, remove_live_stream_state
 from visionharness.agent.grounding import ground_scene_with_vlm
+
+
+def _parse_hhmm(val: str) -> Optional[datetime.time]:
+    s = str(val or "").strip().upper()
+    for fmt in ("%H:%M", "%I:%M %p", "%I:%M%p", "%I %p", "%I%p"):
+        try:
+            return datetime.datetime.strptime(s, fmt).time()
+        except ValueError:
+            pass
+    return None
+
+
+def is_within_active_hours(active_hours: Optional[Dict[str, str]], now_time: Optional[datetime.time] = None) -> bool:
+    """Return True if `now_time` falls inside `active_hours` (supports overnight wrap-around like 22:00-06:00)."""
+    if not active_hours or not isinstance(active_hours, dict):
+        return True
+    start_t = _parse_hhmm(active_hours.get("start", ""))
+    end_t = _parse_hhmm(active_hours.get("end", ""))
+    if start_t is None or end_t is None:
+        return True
+    cur = now_time or datetime.datetime.now().time()
+    if start_t <= end_t:
+        return start_t <= cur <= end_t
+    return cur >= start_t or cur <= end_t
 
 
 class LiveCameraWorker:
@@ -42,7 +67,7 @@ class LiveCameraWorker:
         self.last_jpeg_bytes: Optional[bytes] = None
         self._frame_seq = 0
         self._last_processed_seq = -1
-        self.live_imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "320"))
+        self.live_imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "480"))
         
         # Telemetry metrics
         self.fps = 0.0
@@ -62,6 +87,7 @@ class LiveCameraWorker:
 
         # Tracking state
         self.model: Optional[YOLO] = None
+        self._loaded_model_name: str = ""
         self.tracker = None
         self.polygon_zones = []
         self.polygon_annotators = []
@@ -89,9 +115,17 @@ class LiveCameraWorker:
         min_consecutive_frames: int = 3,
         min_duration_sec: float = 0.0,
         max_alerts: Optional[int] = None,
+        zone_only: bool = False,
+        line_trigger: Optional[str] = None,
+        min_count: int = 1,
+        alert_on_absence: bool = False,
+        active_hours: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         """Arm a real-time object detection alert rule on this live stream."""
         norm_classes = [str(c).strip().lower() for c in classes if str(c).strip()]
+        lt = line_trigger.strip().lower() if isinstance(line_trigger, str) and line_trigger.strip() else None
+        if lt not in ("in", "out", "both"):
+            lt = None
         with self.lock:
             self.alert_rule = {
                 "classes": norm_classes,
@@ -101,6 +135,11 @@ class LiveCameraWorker:
                 "min_consecutive_frames": max(1, int(min_consecutive_frames)),
                 "min_duration_sec": max(0.0, float(min_duration_sec)),
                 "max_alerts": int(max_alerts) if max_alerts and int(max_alerts) > 0 else None,
+                "zone_only": bool(zone_only),
+                "line_trigger": lt,
+                "min_count": max(1, int(min_count)),
+                "alert_on_absence": bool(alert_on_absence),
+                "active_hours": active_hours if isinstance(active_hours, dict) and active_hours.get("start") and active_hours.get("end") else None,
             }
             self.last_rule_alert_time = 0.0
             self.rule_consecutive_hits = 0
@@ -147,8 +186,16 @@ class LiveCameraWorker:
         self.is_running = True
 
         # Initialize detector & annotators
-        model_name = self.spec.detector.model or "yolov8n.pt"
+        model_name = self.spec.detector.model or "yolo11n.pt"
+        if model_name == "yolo11n.pt" and not os.path.exists(model_name) and os.path.exists("yolov8n.pt"):
+            model_name = "yolov8n.pt"
         self.model = YOLO(model_name)
+        self._loaded_model_name = model_name
+        if "world" in model_name.lower() and self.spec.detector.classes:
+            try:
+                self.model.set_classes(list(self.spec.detector.classes))
+            except Exception:
+                pass
         
         self.box_annotator = sv.BoxAnnotator(thickness=2)
         self.label_annotator = sv.LabelAnnotator(text_scale=0.45, text_padding=4)
@@ -178,8 +225,39 @@ class LiveCameraWorker:
             self.is_connected = True
         return True
 
+    def hot_swap_model(self, model_path: str, classes: Optional[list] = None) -> Dict[str, Any]:
+        """Load a custom YOLO or YOLO-World model and hot-swap it onto this live stream."""
+        new_model = YOLO(model_path)
+        clean_classes = [str(c).strip() for c in (classes or []) if str(c).strip()]
+        if "world" in model_path.lower() and clean_classes:
+            new_model.set_classes(clean_classes)
+        native_names = list(new_model.names.values()) if isinstance(new_model.names, dict) else list(new_model.names or [])
+        with self.lock:
+            self.model = new_model
+            self._loaded_model_name = model_path
+            if self.spec and self.spec.detector:
+                self.spec.detector.model = model_path
+                self.spec.detector.classes = clean_classes if clean_classes else [str(n) for n in native_names[:20]]
+        return {
+            "status": "loaded",
+            "model": model_path,
+            "classes": list(self.spec.detector.classes) if self.spec and self.spec.detector else [],
+            "model_class_names": [str(n) for n in native_names[:30]],
+        }
+
     def update_spec(self, new_spec: WorkflowSpec):
-        """Updates active tracking geometry and parameters on the fly."""
+        """Updates active tracking geometry and parameters on the fly (hot-swapping model if changed)."""
+        target_model = new_spec.detector.model if new_spec and new_spec.detector else ""
+        if target_model and self.is_running and target_model != self._loaded_model_name:
+            try:
+                new_model = YOLO(target_model)
+                if "world" in target_model.lower() and new_spec.detector.classes:
+                    new_model.set_classes(list(new_spec.detector.classes))
+                with self.lock:
+                    self.model = new_model
+                    self._loaded_model_name = target_model
+            except Exception as exc:
+                print(f"[LiveCameraWorker] Failed to hot-swap model '{target_model}': {exc}")
         with self.lock:
             self.spec = new_spec
             self._setup_geometry()
@@ -208,9 +286,10 @@ class LiveCameraWorker:
                     polygon=pts,
                     triggering_anchors=[sv.Position.CENTER],
                 )
-                pza = sv.PolygonZoneAnnotator(zone=pz, color=sv.Color.from_hex("#10b981"), thickness=2)
+                pza_clear = sv.PolygonZoneAnnotator(zone=pz, color=sv.Color.from_hex("#10b981"), thickness=2)
+                pza_breach = sv.PolygonZoneAnnotator(zone=pz, color=sv.Color.from_hex("#ef4444"), thickness=2)
                 self.polygon_zones.append(pz)
-                self.polygon_annotators.append(pza)
+                self.polygon_annotators.append((pza_clear, pza_breach))
 
         # Line crossing counters
         if self.spec.lines:
@@ -302,11 +381,14 @@ class LiveCameraWorker:
                 if c_ids:
                     class_ids = c_ids
 
-            # YOLO inference + ByteTrack (imgsz=320 default for fast CPU real-time FPS)
+            # YOLO inference + CCTV-tuned ByteTrack (imgsz=480 default for sharper occluded CCTV detection)
+            tracker_cfg = os.path.join(os.path.dirname(__file__), "bytetrack_cctv.yaml")
+            if not os.path.exists(tracker_cfg):
+                tracker_cfg = "bytetrack.yaml"
             results = self.model.track(
                 raw,
                 persist=True,
-                tracker="bytetrack.yaml",
+                tracker=tracker_cfg,
                 imgsz=self.live_imgsz,
                 conf=self.spec.detector.confidence,
                 classes=class_ids,
@@ -328,11 +410,14 @@ class LiveCameraWorker:
                         log_event(self.session_id, "new_track", object_class=cls_name, count=1, meta={"track_id": tid_int})
 
             # Spatial trigger checks
+            prev_entered = self.total_entered
             cur_inside_count = 0
+            in_any_zone = np.zeros(len(detections), dtype=bool) if len(detections) > 0 else np.zeros(0, dtype=bool)
             if self.polygon_zones:
                 for pz in self.polygon_zones:
                     is_in = pz.trigger(detections=detections)
                     if is_in is not None:
+                        in_any_zone |= np.asarray(is_in, dtype=bool)
                         cur_inside_count += int(np.sum(is_in))
                         if detections.tracker_id is not None:
                             for inside, tid_val in zip(is_in, detections.tracker_id):
@@ -344,6 +429,8 @@ class LiveCameraWorker:
                                         self.total_entered = len([k for k, v in self.zone_visitor_frames.items() if v >= 5])
                         elif cur_inside_count > self.total_entered:
                             self.total_entered = cur_inside_count
+            if self.total_entered > prev_entered:
+                log_event(self.session_id, "zone_enter", object_class=primary_cls, count=self.total_entered - prev_entered)
 
             if cur_inside_count > self.peak_occupancy:
                 self.peak_occupancy = cur_inside_count
@@ -363,10 +450,12 @@ class LiveCameraWorker:
                 lz.trigger(detections=detections)
                 total_in += int(getattr(lz, "in_count", 0))
                 total_out += int(getattr(lz, "out_count", 0))
-            if total_in > prev_in:
-                log_event(self.session_id, "line_in", object_class=primary_cls, count=total_in - prev_in)
-            if total_out > prev_out:
-                log_event(self.session_id, "line_out", object_class=primary_cls, count=total_out - prev_out)
+            delta_in = max(0, total_in - prev_in)
+            delta_out = max(0, total_out - prev_out)
+            if delta_in > 0:
+                log_event(self.session_id, "line_in", object_class=primary_cls, count=delta_in)
+            if delta_out > 0:
+                log_event(self.session_id, "line_out", object_class=primary_cls, count=delta_out)
             self.in_count = total_in
             self.out_count = total_out
 
@@ -377,12 +466,21 @@ class LiveCameraWorker:
                 annotated = self.trace_annotator.annotate(scene=annotated, detections=detections)
             if self.box_annotator:
                 annotated = self.box_annotator.annotate(scene=annotated, detections=detections)
-            if self.label_annotator and detections.tracker_id is not None:
-                labels = [f"#{tid}" for tid in detections.tracker_id]
+            if self.label_annotator and len(detections) > 0:
+                labels = []
+                for idx_l in range(len(detections)):
+                    cls_name = primary_cls
+                    if detections.class_id is not None and idx_l < len(detections.class_id) and self.model:
+                        cls_name = str(self.model.names.get(int(detections.class_id[idx_l]), primary_cls))
+                    if detections.tracker_id is not None and idx_l < len(detections.tracker_id):
+                        labels.append(f"{cls_name} #{int(detections.tracker_id[idx_l])}")
+                    else:
+                        labels.append(cls_name)
                 annotated = self.label_annotator.annotate(scene=annotated, detections=detections, labels=labels)
 
-            # Polygon / Line overlays
-            for pz, pza in zip(self.polygon_zones, self.polygon_annotators):
+            # Polygon / Line overlays (red polygon on breach, emerald when clear)
+            for pz, (pza_clear, pza_breach) in zip(self.polygon_zones, self.polygon_annotators):
+                pza = pza_breach if cur_inside_count > 0 else pza_clear
                 annotated = pza.annotate(scene=annotated)
             for lz, lza in zip(self.line_zones, self.line_annotators):
                 annotated = lza.annotate(frame=annotated, line_counter=lz)
@@ -390,57 +488,60 @@ class LiveCameraWorker:
             # Render In-Video Telemetry HUD (Top-Left)
             self._render_hud(annotated)
 
-            # Real-time Object Alert Rule check (confidence + multi-frame persistence)
+            # Real-time Alert Rule check (active_hours, line crossing, zone-scoped, confidence + dwell time)
             rule = self.alert_rule
-            if rule and rule.get("classes") and detections.class_id is not None and self.model:
-                target_set = set(rule["classes"])
-                min_conf = float(rule.get("min_confidence", 0.55))
-                min_frames = int(rule.get("min_consecutive_frames", 3))
-                confs = detections.confidence if detections.confidence is not None else [1.0] * len(detections.class_id)
-                matched = []
-                for cid, conf in zip(detections.class_id, confs):
-                    cname = str(self.model.names.get(int(cid), "")).lower()
-                    if cname in target_set and float(conf) >= min_conf:
-                        matched.append(cname)
-
-                now_ts = time.time()
-                if matched:
-                    self.rule_consecutive_hits += 1
-                    if self.rule_first_seen_time is None:
-                        self.rule_first_seen_time = now_ts
+            if rule and rule.get("classes"):
+                if not is_within_active_hours(rule.get("active_hours")):
+                    self.rule_consecutive_hits = 0
+                    self.rule_first_seen_time = None
                 else:
-                    self.rule_consecutive_hits = 0
-                    self.rule_first_seen_time = None
+                    now_ts = time.time()
+                    lt = rule.get("line_trigger")
+                    if lt and self.line_zones:
+                        crossed = (
+                            (lt in ("in", "both") and delta_in > 0)
+                            or (lt in ("out", "both") and delta_out > 0)
+                        )
+                        if crossed and (now_ts - self.last_rule_alert_time) >= rule.get("cooldown_sec", 15.0):
+                            crossing_count = (delta_in if lt == "in" else delta_out if lt == "out" else (delta_in + delta_out))
+                            self._save_rule_alert(rule, rule["classes"], max(1, crossing_count), now_ts, annotated)
+                    elif self.model:
+                        target_set = set(rule["classes"])
+                        min_conf = float(rule.get("min_confidence", 0.55))
+                        min_frames = int(rule.get("min_consecutive_frames", 3))
+                        min_cnt = max(1, int(rule.get("min_count", 1)))
+                        absence_mode = bool(rule.get("alert_on_absence", False))
+                        zone_only = bool(rule.get("zone_only")) and bool(self.polygon_zones)
+                        matched = []
+                        if detections.class_id is not None and len(detections.class_id) > 0:
+                            confs = detections.confidence if detections.confidence is not None else [1.0] * len(detections.class_id)
+                            for idx_d, (cid, conf) in enumerate(zip(detections.class_id, confs)):
+                                if zone_only and (idx_d >= len(in_any_zone) or not in_any_zone[idx_d]):
+                                    continue
+                                cname = str(self.model.names.get(int(cid), "")).lower()
+                                if cname in target_set and float(conf) >= min_conf:
+                                    matched.append(cname)
 
-                min_dur = float(rule.get("min_duration_sec", 0.0))
-                held_sec = (now_ts - self.rule_first_seen_time) if self.rule_first_seen_time is not None else 0.0
+                        condition_met = (len(matched) < min_cnt) if absence_mode else (len(matched) >= min_cnt)
+                        if condition_met:
+                            self.rule_consecutive_hits += 1
+                            if self.rule_first_seen_time is None:
+                                self.rule_first_seen_time = now_ts
+                        else:
+                            self.rule_consecutive_hits = 0
+                            self.rule_first_seen_time = None
 
-                if (
-                    matched
-                    and self.rule_consecutive_hits >= min_frames
-                    and held_sec >= min_dur
-                    and (now_ts - self.last_rule_alert_time) >= rule.get("cooldown_sec", 15.0)
-                ):
-                    self.last_rule_alert_time = now_ts
-                    self.rule_consecutive_hits = 0
-                    self.rule_first_seen_time = None
-                    os.makedirs(ALERTS_DIR, exist_ok=True)
-                    snap_name = f"alert_{self.session_id}_{int(now_ts * 1000)}.jpg"
-                    snap_path = os.path.join(ALERTS_DIR, snap_name)
-                    cv2.imwrite(snap_path, annotated, [cv2.IMWRITE_JPEG_QUALITY, 85])
-                    add_alert(
-                        session_id=self.session_id,
-                        camera_label=self.spec.name or self.stream_url,
-                        detected_classes=sorted(set(matched)),
-                        count=len(matched),
-                        rule_label=rule.get("label", ""),
-                        screenshot_url=f"/output/alerts/{snap_name}",
-                        screenshot_path=snap_path,
-                    )
-                    self.rule_alerts_fired += 1
-                    max_a = rule.get("max_alerts")
-                    if max_a and self.rule_alerts_fired >= max_a:
-                        self.clear_alert_rule()
+                        min_dur = float(rule.get("min_duration_sec", 0.0))
+                        held_sec = (now_ts - self.rule_first_seen_time) if self.rule_first_seen_time is not None else 0.0
+
+                        if (
+                            condition_met
+                            and self.rule_consecutive_hits >= min_frames
+                            and held_sec >= min_dur
+                            and (now_ts - self.last_rule_alert_time) >= rule.get("cooldown_sec", 15.0)
+                        ):
+                            alert_classes = rule["classes"] if absence_mode else sorted(set(matched))
+                            self._save_rule_alert(rule, alert_classes, len(matched), now_ts, annotated)
 
             # Calculate FPS
             now = time.time()
@@ -457,6 +558,36 @@ class LiveCameraWorker:
 
             time.sleep(0.01)
 
+    def _save_rule_alert(
+        self,
+        rule: Dict[str, Any],
+        detected_classes: list,
+        count: int,
+        now_ts: float,
+        annotated: np.ndarray,
+    ) -> None:
+        """Persist an annotated alert screenshot and handle cooldown / max_alerts."""
+        self.last_rule_alert_time = now_ts
+        self.rule_consecutive_hits = 0
+        self.rule_first_seen_time = None
+        os.makedirs(ALERTS_DIR, exist_ok=True)
+        snap_name = f"alert_{self.session_id}_{int(now_ts * 1000)}.jpg"
+        snap_path = os.path.join(ALERTS_DIR, snap_name)
+        cv2.imwrite(snap_path, annotated, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        add_alert(
+            session_id=self.session_id,
+            camera_label=self.spec.name or self.stream_url,
+            detected_classes=detected_classes,
+            count=count,
+            rule_label=rule.get("label", ""),
+            screenshot_url=f"/output/alerts/{snap_name}",
+            screenshot_path=snap_path,
+        )
+        self.rule_alerts_fired += 1
+        max_a = rule.get("max_alerts")
+        if max_a and self.rule_alerts_fired >= max_a:
+            self.clear_alert_rule()
+
     def _render_hud(self, frame: np.ndarray):
         """Draws top-left telemetry HUD card."""
         hud_lines = [
@@ -466,6 +597,8 @@ class LiveCameraWorker:
             ("Active Tracks", str(self.active_tracks), (200, 205, 215)),
             ("Live FPS", f"{self.fps}", (160, 170, 185)),
         ]
+        if self.line_zones or (self.in_count + self.out_count) > 0:
+            hud_lines.append(("Line In / Out", f"{self.in_count} / {self.out_count}", (52, 211, 153)))
 
         pad_x, pad_y = 12, 10
         line_h = 20
@@ -500,6 +633,7 @@ class LiveCameraWorker:
                 "total_frames": self.total_frames,
                 "active_tracks": self.active_tracks,
                 "unique_tracks": len(self.unique_track_ids),
+                "model": self._loaded_model_name or (self.spec.detector.model if self.spec and self.spec.detector else ""),
                 "detector_classes": list(self.spec.detector.classes or []) if self.spec and self.spec.detector else [],
                 "total_entered": self.total_entered,
                 "current_inside": self.current_inside,
