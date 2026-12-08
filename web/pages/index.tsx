@@ -3080,16 +3080,55 @@ Capabilities:
 
                 const getModelCover = (key: string) => {
                   const k = (key || "").toLowerCase();
-                  if (k.includes("world")) return { bg: "from-emerald-500 via-teal-600 to-cyan-900", badge: "WORLD" };
-                  if (k.includes("pose")) return { bg: "from-fuchsia-500 via-purple-600 to-indigo-950", badge: "POSE" };
-                  if (k.includes("seg")) return { bg: "from-amber-500 via-orange-600 to-rose-900", badge: "SEG" };
-                  if (k.includes("yolo11")) return { bg: "from-sky-500 via-blue-600 to-indigo-950", badge: "YOLO11" };
-                  if (k.includes("yolov8")) return { bg: "from-indigo-500 via-blue-700 to-slate-950", badge: "YOLOv8" };
-                  if (k.includes("tracker") || k.includes("bytetrack") || k.includes("botsort"))
-                    return { bg: "from-cyan-500 via-sky-700 to-slate-950", badge: "TRACK" };
+                  if (k.includes("world"))
+                    return {
+                      bg: "from-emerald-500 via-teal-600 to-cyan-900",
+                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/banner-tasks.png",
+                    };
+                  if (k.includes("pose"))
+                    return {
+                      bg: "from-fuchsia-500 via-purple-600 to-indigo-950",
+                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/zidane.jpg",
+                    };
+                  if (k.includes("seg"))
+                    return {
+                      bg: "from-amber-500 via-orange-600 to-rose-900",
+                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/boats.jpg",
+                    };
+                  if (k.includes("yolo11s") || k.includes("yolo11m"))
+                    return {
+                      bg: "from-sky-500 via-blue-600 to-indigo-950",
+                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/airport.jpg",
+                    };
+                  if (k.includes("yolo11"))
+                    return {
+                      bg: "from-sky-500 via-blue-600 to-indigo-950",
+                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/bus.jpg",
+                    };
+                  if (k.includes("yolov8"))
+                    return {
+                      bg: "from-indigo-500 via-blue-700 to-slate-950",
+                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/zidane.jpg",
+                    };
+                  if (k.includes("botsort"))
+                    return {
+                      bg: "from-cyan-500 via-sky-700 to-slate-950",
+                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/boats.jpg",
+                    };
+                  if (k.includes("tracker") || k.includes("bytetrack"))
+                    return {
+                      bg: "from-cyan-500 via-sky-700 to-slate-950",
+                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/airport.jpg",
+                    };
                   if (k.includes("event") || k.includes("zone") || k.includes("line"))
-                    return { bg: "from-teal-500 via-emerald-700 to-slate-950", badge: "SPATIAL" };
-                  return { bg: "from-zinc-600 via-zinc-700 to-zinc-950", badge: "MODEL" };
+                    return {
+                      bg: "from-teal-500 via-emerald-700 to-slate-950",
+                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/integrations-loop.png",
+                    };
+                  return {
+                    bg: "from-zinc-600 via-zinc-700 to-zinc-950",
+                    img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/ultralytics-app.png",
+                  };
                 };
 
                 return (
@@ -3114,25 +3153,23 @@ Capabilities:
                             const cover = getModelCover(`${m.family} ${m.id}`);
                             return (
                               <div key={m.local_path || m.id} className="group flex flex-col gap-2">
-                                <div className={`relative aspect-square rounded-2xl overflow-hidden bg-gradient-to-br ${cover.bg} p-3.5 flex flex-col justify-between shadow-md`}>
-                                  <div className="flex items-center justify-between gap-1.5">
-                                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md text-white/90">
+                                <div className={`relative aspect-square rounded-2xl overflow-hidden bg-gradient-to-br ${cover.bg} shadow-md`}>
+                                  <img
+                                    src={cover.img}
+                                    alt={m.name}
+                                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                                  />
+                                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/25" />
+
+                                  <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-1.5">
+                                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-md text-white/95">
                                       {m.tier}
                                     </span>
                                     {m.loaded_in_memory && (
-                                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/80 text-white">
+                                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/85 text-white">
                                         In RAM
                                       </span>
                                     )}
-                                  </div>
-
-                                  <div className="space-y-0.5">
-                                    <div className="text-2xl font-bold tracking-tight text-white/95 drop-shadow">
-                                      {cover.badge}
-                                    </div>
-                                    <div className="text-[11px] font-mono text-white/75 truncate">
-                                      {m.id}
-                                    </div>
                                   </div>
 
                                   <button
@@ -3140,7 +3177,7 @@ Capabilities:
                                     onClick={() => handleDeleteModel(m.id)}
                                     disabled={deletingModelId === m.id}
                                     title={`Delete ${m.id} from disk`}
-                                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute bottom-2.5 right-2.5 h-7 px-2.5 rounded-full bg-black/65 hover:bg-red-600 backdrop-blur-md text-white text-[11px] font-medium flex items-center gap-1 disabled:opacity-50"
+                                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute bottom-2.5 right-2.5 h-7 px-2.5 rounded-full bg-black/70 hover:bg-red-600 backdrop-blur-md text-white text-[11px] font-medium flex items-center gap-1 disabled:opacity-50"
                                   >
                                     {deletingModelId === m.id ? (
                                       <Loader2 className="w-3 h-3 animate-spin" />
@@ -3179,27 +3216,23 @@ Capabilities:
                           const cover = getModelCover(`${m.family} ${m.id}`);
                           return (
                             <div key={m.id} className="group flex flex-col gap-2">
-                              <div className={`relative aspect-square rounded-2xl overflow-hidden bg-gradient-to-br ${cover.bg} p-3.5 flex flex-col justify-between shadow-md`}>
-                                <div className="flex items-center justify-between gap-1.5">
-                                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md text-white/90">
-                                    {m.tier}
-                                  </span>
-                                </div>
+                              <div className={`relative aspect-square rounded-2xl overflow-hidden bg-gradient-to-br ${cover.bg} shadow-md`}>
+                                <img
+                                  src={cover.img}
+                                  alt={m.name}
+                                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                                />
+                                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/25" />
 
-                                <div className="space-y-0.5">
-                                  <div className="text-2xl font-bold tracking-tight text-white/95 drop-shadow">
-                                    {cover.badge}
-                                  </div>
-                                  <div className="text-[11px] font-mono text-white/75 truncate">
-                                    {m.id}
-                                  </div>
-                                </div>
+                                <span className="absolute top-2.5 left-2.5 text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-md text-white/95">
+                                  {m.tier}
+                                </span>
 
                                 <button
                                   type="button"
                                   onClick={() => handleDownloadModel(m.id)}
                                   disabled={downloadingModelId !== null}
-                                  className="absolute bottom-2.5 right-2.5 h-7 px-3 rounded-full bg-white/90 hover:bg-white text-black text-[11px] font-semibold flex items-center gap-1 shadow transition-all disabled:opacity-50"
+                                  className="absolute bottom-2.5 right-2.5 h-7 px-3 rounded-full bg-white/95 hover:bg-white text-black text-[11px] font-semibold flex items-center gap-1 shadow transition-all disabled:opacity-50"
                                 >
                                   {downloadingModelId === m.id ? (
                                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -3250,18 +3283,16 @@ Capabilities:
                                   }}
                                   className="group text-left flex flex-col gap-2"
                                 >
-                                  <div className={`relative w-full aspect-square rounded-2xl overflow-hidden bg-gradient-to-br ${cover.bg} p-3.5 flex flex-col justify-between shadow-md transition-transform duration-200 group-hover:scale-[1.02]`}>
-                                    <span className="self-start text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md text-white/90">
+                                  <div className={`relative w-full aspect-square rounded-2xl overflow-hidden bg-gradient-to-br ${cover.bg} shadow-md`}>
+                                    <img
+                                      src={cover.img}
+                                      alt={comp.name}
+                                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                                    />
+                                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/25" />
+                                    <span className="absolute top-2.5 left-2.5 text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-md text-white/95">
                                       {comp.category.replace("_", " ")}
                                     </span>
-                                    <div className="space-y-0.5">
-                                      <div className="text-xl font-bold tracking-tight text-white/95 drop-shadow">
-                                        {cover.badge}
-                                      </div>
-                                      <div className="text-[11px] font-mono text-white/75 truncate">
-                                        built-in
-                                      </div>
-                                    </div>
                                   </div>
 
                                   <div className="px-0.5 min-w-0 w-full">
