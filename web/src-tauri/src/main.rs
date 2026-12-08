@@ -5,8 +5,10 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use tauri::menu::{Menu, MenuItem};
 use tauri::path::BaseDirectory;
-use tauri::{Manager, RunEvent};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
@@ -181,6 +183,51 @@ fn stop_sidecars(app: &tauri::AppHandle) {
     }
 }
 
+fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let show_i = MenuItem::with_id(app, "show", "Show VisionHarness", true, None::<&str>)?;
+    let quit_i = MenuItem::with_id(app, "quit", "Quit & Stop Monitoring", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
+
+    let mut builder = TrayIconBuilder::new()
+        .menu(&menu)
+        .tooltip("VisionHarness — Live CCTV Monitoring")
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.unminimize();
+                    let _ = w.set_focus();
+                }
+            }
+            "quit" => {
+                stop_sidecars(app);
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let app = tray.app_handle();
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.unminimize();
+                    let _ = w.set_focus();
+                }
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    let _tray = builder.build(app)?;
+    Ok(())
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -188,7 +235,17 @@ fn main() {
         .setup(|app| {
             start_backend(app.handle());
             start_pi_bridge(app.handle());
+            if let Err(e) = setup_tray(app.handle()) {
+                eprintln!("[visionharness] tray icon setup warning: {e}");
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                // Keep monitoring in the background by minimizing to the system tray
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .build(tauri::generate_context!())
         .expect("error while running VisionHarness application");
