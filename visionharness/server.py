@@ -766,6 +766,17 @@ async def live_mjpeg_feed(session_id: str, request: Request):
     return StreamingResponse(frame_generator(), media_type="multipart/x-mixed-replace; boundary=frame")
 
 
+@app.get("/api/live/streams")
+def list_live_streams():
+    """Return telemetry, health status, and active rule counts for all live cameras (Multi-Cam Wall)."""
+    from visionharness.runtime.model_pool import ModelPool
+
+    return {
+        "streams": LiveStreamRegistry.list_all(),
+        "model_pool": ModelPool.stats(),
+    }
+
+
 @app.get("/api/live/{session_id}/telemetry")
 def get_live_telemetry(session_id: str):
     """Pollable endpoint for real-time stream telemetry (FPS, footfall, tracks, occupancy)."""
@@ -809,13 +820,13 @@ def _shutdown_live_streams():
         HARNESS.abort_all()
     except Exception:
         pass
-    for sid in list(LiveStreamRegistry._workers.keys()):
+    for sid in list(LiveStreamRegistry._streams.keys()):
         LiveStreamRegistry.stop(sid)
 
 
 @app.on_event("startup")
 def _resume_saved_live_streams():
-    """Auto-resume persisted CCTV streams and alert rules on server boot."""
+    """Auto-resume persisted CCTV streams and all concurrent alert rules on server boot."""
     saved = load_all_live_states()
     for sid, cfg in saved.items():
         url = cfg.get("stream_url")
@@ -823,22 +834,30 @@ def _resume_saved_live_streams():
             continue
         try:
             worker = LiveStreamRegistry.get_or_create(sid, url)
-            rule = cfg.get("alert_rule")
-            if rule and rule.get("classes"):
-                worker.set_alert_rule(
-                    classes=rule["classes"],
-                    cooldown_sec=rule.get("cooldown_sec", 10.0),
-                    label=rule.get("label", ""),
-                    min_confidence=rule.get("min_confidence", 0.55),
-                    min_consecutive_frames=rule.get("min_consecutive_frames", 3),
-                    min_duration_sec=rule.get("min_duration_sec", 0.0),
-                    max_alerts=rule.get("max_alerts"),
-                    zone_only=bool(rule.get("zone_only", False)),
-                    line_trigger=rule.get("line_trigger"),
-                    min_count=int(rule.get("min_count") or 1),
-                    alert_on_absence=bool(rule.get("alert_on_absence", False)),
-                    active_hours=rule.get("active_hours"),
-                )
+            rules_list = cfg.get("alert_rules")
+            if not rules_list and cfg.get("alert_rule"):
+                rules_list = [cfg["alert_rule"]]
+            for idx_r, rule in enumerate(rules_list or []):
+                if rule and rule.get("classes"):
+                    worker.set_alert_rule(
+                        classes=rule["classes"],
+                        cooldown_sec=rule.get("cooldown_sec", 10.0),
+                        label=rule.get("label", ""),
+                        min_confidence=rule.get("min_confidence", 0.55),
+                        min_consecutive_frames=rule.get("min_consecutive_frames", 3),
+                        min_duration_sec=rule.get("min_duration_sec", 0.0),
+                        max_alerts=rule.get("max_alerts"),
+                        zone_only=bool(rule.get("zone_only", False)),
+                        zone_name=rule.get("zone_name"),
+                        line_trigger=rule.get("line_trigger"),
+                        min_count=int(rule.get("min_count") or 1),
+                        alert_on_absence=bool(rule.get("alert_on_absence", False)),
+                        active_hours=rule.get("active_hours"),
+                        verify_prompt=rule.get("verify_prompt"),
+                        record_clip=bool(rule.get("record_clip", True)),
+                        append=(idx_r > 0),
+                        rule_id=rule.get("rule_id"),
+                    )
             worker.start()
         except Exception as e:
             print(f"[AutoResume] Failed to resume {sid}: {e}")
@@ -867,4 +886,37 @@ def delete_alerts(session_id: Optional[str] = None):
     """Clear logged alerts (all or for a specific stream session)."""
     removed = clear_alerts(session_id=session_id)
     return {"status": "cleared", "removed": removed}
+
+
+class NotificationConfigRequest(BaseModel):
+    telegram_bot_token: Optional[str] = None
+    telegram_chat_id: Optional[str] = None
+    discord_webhook_url: Optional[str] = None
+    webhook_url: Optional[str] = None
+
+
+@app.get("/api/notifications/config")
+def get_notifications_config():
+    """Return configured notification channels (Telegram, Discord, Webhook)."""
+    from visionharness.runtime.notifier import get_notification_config
+
+    return get_notification_config()
+
+
+@app.post("/api/notifications/config")
+def save_notifications_config(cfg: NotificationConfigRequest):
+    """Persist Telegram / Discord / Webhook notification credentials to .env."""
+    updates: Dict[str, str] = {}
+    if cfg.telegram_bot_token is not None and cfg.telegram_bot_token.strip():
+        updates["TELEGRAM_BOT_TOKEN"] = cfg.telegram_bot_token.strip()
+    if cfg.telegram_chat_id is not None and cfg.telegram_chat_id.strip():
+        updates["TELEGRAM_CHAT_ID"] = cfg.telegram_chat_id.strip()
+    if cfg.discord_webhook_url is not None and cfg.discord_webhook_url.strip():
+        updates["DISCORD_WEBHOOK_URL"] = cfg.discord_webhook_url.strip()
+    if cfg.webhook_url is not None and cfg.webhook_url.strip():
+        updates["VISIONHARNESS_WEBHOOK_URL"] = cfg.webhook_url.strip()
+    _upsert_env_keys(updates)
+    from visionharness.runtime.notifier import get_notification_config
+
+    return {"status": "saved", "channels": get_notification_config()}
 
