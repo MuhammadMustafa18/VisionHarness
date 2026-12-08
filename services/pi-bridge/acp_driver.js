@@ -324,10 +324,24 @@ class AcpSessionClient {
       const kind = update.sessionUpdate || update.type;
 
       if (kind === "agent_message_chunk") {
-        const text = update.content?.text ?? update.text ?? "";
+        let text = "";
+        if (typeof update.content === "string") {
+          text = update.content;
+        } else if (Array.isArray(update.content)) {
+          text = update.content.map((c) => c?.text || c?.content?.text || "").join("");
+        } else {
+          text = update.content?.text ?? update.text ?? "";
+        }
         if (text) onSse({ type: "text", delta: text });
       } else if (kind === "agent_thought_chunk") {
-        const text = update.content?.text ?? update.text ?? "";
+        let text = "";
+        if (typeof update.content === "string") {
+          text = update.content;
+        } else if (Array.isArray(update.content)) {
+          text = update.content.map((c) => c?.text || c?.content?.text || "").join("");
+        } else {
+          text = update.content?.text ?? update.text ?? "";
+        }
         if (text) onSse({ type: "thinking", delta: text });
       } else if (kind === "tool_call") {
         const id = update.toolCallId || `tc_${Date.now()}`;

@@ -661,9 +661,11 @@ const server = http.createServer(async (req, res) => {
       let acpClient = null;
       activeStreams.add(res);
       const onClientClose = () => {
-        if (acpClient) acpClient.cancel();
+        if (!res.writableEnded && acpClient) {
+          acpClient.cancel();
+        }
       };
-      req.on("close", onClientClose);
+      res.on("close", onClientClose);
       try {
         acpClient = acpManager.getOrCreate(sessionId, "antigravity");
         await acpClient.prompt(userPrompt, workspace, (evt) => writeSse(res, evt));
@@ -675,7 +677,7 @@ const server = http.createServer(async (req, res) => {
           writeSse(res, { type: "done", workspace });
         }
       } finally {
-        req.off("close", onClientClose);
+        res.off("close", onClientClose);
         activeStreams.delete(res);
         if (!res.writableEnded) res.end();
       }
@@ -687,11 +689,11 @@ const server = http.createServer(async (req, res) => {
     activeStreams.add(res);
 
     const onClientClose = () => {
-      if (activeSession && activeSession.isStreaming) {
+      if (!res.writableEnded && activeSession && activeSession.isStreaming) {
         activeSession.abort().catch(() => {});
       }
     };
-    req.on("close", onClientClose);
+    res.on("close", onClientClose);
 
     try {
       const { session, workspaceRef } = await getOrCreateSession(sessionId, workspace);
@@ -748,7 +750,7 @@ const server = http.createServer(async (req, res) => {
         writeSse(res, { type: "done", workspace });
       }
     } finally {
-      req.off("close", onClientClose);
+      res.off("close", onClientClose);
       activeStreams.delete(res);
       if (unsubscribe) unsubscribe();
       if (!res.writableEnded) res.end();
