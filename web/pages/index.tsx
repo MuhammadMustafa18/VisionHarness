@@ -3,6 +3,7 @@ import Head from "next/head";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import GeometryEditor from "@/components/GeometryEditor";
+import { SettingsModal } from "@/components/SettingsModal";
 import { apiFetch, apiUrl, DEFAULT_API_BASE, getServerConfig, saveServerConfig } from "@/lib/api";
 import {
   Plus,
@@ -2963,389 +2964,47 @@ Capabilities:
         )}
       </main>
 
-      {/* Agent Provider & Auth Settings Modal (BYO Antigravity Subscription / BYOK) */}
-      {showProviderModal && (
-        <div
-          onClick={() => setShowProviderModal(false)}
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl bg-[#0c0c0f] border border-white/[0.09] shadow-2xl overflow-hidden"
-          >
-            <div className="px-5 pt-4 pb-3.5 flex items-start justify-between gap-3 border-b border-white/[0.07]">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-white/[0.05] border border-white/[0.08] flex items-center justify-center shrink-0">
-                  <Settings className="w-4 h-4 text-zinc-300" strokeWidth={1.6} />
-                </div>
-                <div>
-                  <h3 className="text-[14px] font-medium text-zinc-100">Settings</h3>
-                  <p className="text-xs text-zinc-500 mt-0.5">
-                    Server connection, Antigravity subscription (ACP), and API keys
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowProviderModal(false)}
-                className="p-1 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors"
-                aria-label="Close"
-              >
-                <X className="w-4 h-4" strokeWidth={1.6} />
-              </button>
-            </div>
-
-            <div className="p-4 space-y-4 max-h-[75vh] overflow-y-auto">
-              {/* Server Target: Local PC vs 24/7 Remote VPS */}
-              <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-semibold text-white">Server Connection</div>
-                    <div className="text-[11px] text-zinc-500">
-                      Run locally or connect to a 24/7 VPS (Oracle / Tailscale / Cloudflare) so streams keep running when your laptop is off.
-                    </div>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setServerMode("local")}
-                    className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
-                      serverMode === "local"
-                        ? "bg-zinc-900 border-emerald-500/60 text-white"
-                        : "bg-black border-zinc-800 text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    Local PC (localhost)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setServerMode("remote")}
-                    className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
-                      serverMode === "remote"
-                        ? "bg-zinc-900 border-emerald-500/60 text-white"
-                        : "bg-black border-zinc-800 text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    Remote VPS (24/7 Cloud)
-                  </button>
-                </div>
-
-                {serverMode === "remote" && (
-                  <div className="space-y-2 pt-1">
-                    <div>
-                      <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
-                        VPS Backend URL (Tailscale IP or HTTPS Tunnel)
-                      </label>
-                      <input
-                        type="text"
-                        value={serverUrlInput}
-                        onChange={e => setServerUrlInput(e.target.value)}
-                        placeholder="http://100.64.0.12:8000 or https://cctv.yourdomain.com"
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
-                        Access Token (VISIONHARNESS_API_TOKEN)
-                      </label>
-                      <input
-                        type="password"
-                        value={serverTokenInput}
-                        onChange={e => setServerTokenInput(e.target.value)}
-                        placeholder="Optional Bearer token configured on your VPS"
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <span className="text-[10px] font-mono text-zinc-500 truncate">
-                    Active: {getServerConfig().url}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={serverTesting}
-                    onClick={() => handleApplyServerConfig(serverMode)}
-                    className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-medium text-white disabled:opacity-50 transition-colors shrink-0"
-                  >
-                    {serverTesting ? "Testing..." : serverMode === "remote" ? "Test & Connect VPS" : "Switch to Local"}
-                  </button>
-                </div>
-
-                {serverFeedback && (
-                  <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-zinc-300">
-                    {serverFeedback}
-                  </div>
-                )}
-              </div>
-
-              {/* Provider Cards */}
-              <div className="grid grid-cols-1 gap-2">
-                {/* Antigravity ACP (BYO Subscription) */}
-                <button
-                  type="button"
-                  onClick={() => setActiveProvider("antigravity")}
-                  className={`p-3.5 rounded-xl border text-left transition-colors ${
-                    activeProvider === "antigravity"
-                      ? "bg-zinc-900 border-emerald-500/60"
-                      : "bg-zinc-950 border-zinc-800 hover:border-zinc-700"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white">Antigravity Subscription (ACP)</span>
-                    <span
-                      className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-                        providerInfo?.antigravity?.installed
-                          ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-300"
-                          : "bg-zinc-900 border-zinc-700 text-zinc-400"
-                      }`}
-                    >
-                      {providerInfo?.antigravity?.installed
-                        ? `agy ${providerInfo.antigravity.version || "detected"}`
-                        : "agy not found"}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-zinc-400 mt-1">
-                    Uses your signed-in Google Antigravity account via official <span className="font-mono text-zinc-300">agy acp</span> with all 19 VisionOps MCP tools.
-                  </p>
-                </button>
-
-                {/* Pi Agent (BYOK) */}
-                <button
-                  type="button"
-                  onClick={() => setActiveProvider("pi")}
-                  className={`p-3.5 rounded-xl border text-left transition-colors ${
-                    activeProvider === "pi"
-                      ? "bg-zinc-900 border-emerald-500/60"
-                      : "bg-zinc-950 border-zinc-800 hover:border-zinc-700"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white">Pi Agent Harness (BYOK)</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300">
-                      {providerInfo?.byok?.has_anthropic_key || providerInfo?.byok?.has_gemini_key
-                        ? "Key configured"
-                        : "Needs key"}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-zinc-400 mt-1">
-                    Mature Pi coding-agent runtime backed by your Anthropic-compatible or Gemini API key.
-                  </p>
-                </button>
-
-                {/* Native Python Fallback */}
-                <button
-                  type="button"
-                  onClick={() => setActiveProvider("native")}
-                  className={`p-3.5 rounded-xl border text-left transition-colors ${
-                    activeProvider === "native"
-                      ? "bg-zinc-900 border-emerald-500/60"
-                      : "bg-zinc-950 border-zinc-800 hover:border-zinc-700"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white">Native Python Harness (BYOK)</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-400">
-                      Zero-Node
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-zinc-400 mt-1">
-                    Built-in Python streaming ReAct harness with automatic session compaction.
-                  </p>
-                </button>
-              </div>
-
-              {/* Antigravity Sign-In Controls */}
-              {activeProvider === "antigravity" && (
-                <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
-                  <div className="text-xs font-medium text-zinc-200">Antigravity Account Setup</div>
-                  <p className="text-[11px] text-zinc-400 leading-relaxed">
-                    Sign in once with your Google account using <span className="font-mono text-zinc-300">agy acp --login</span>. Credentials stay locally in your own Antigravity profile.
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleAgyLogin}
-                      disabled={!providerInfo?.antigravity?.installed}
-                      className="px-3 py-1.5 rounded-lg bg-white text-black hover:bg-zinc-200 disabled:opacity-40 text-xs font-semibold transition-colors"
-                    >
-                      Sign in with Google (agy)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={refreshProviderStatus}
-                      className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-300 transition-colors"
-                    >
-                      Re-check agy
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* BYOK Key Fields */}
-              {(activeProvider === "pi" || activeProvider === "native") && (
-                <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
-                  <div className="text-xs font-medium text-zinc-200">API Keys (saved locally to .env)</div>
-                  <div className="space-y-2">
-                    <div>
-                      <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
-                        Anthropic Base URL
-                      </label>
-                      <input
-                        type="text"
-                        value={cfgAnthropicBase}
-                        onChange={e => setCfgAnthropicBase(e.target.value)}
-                        placeholder="https://api.anthropic.com"
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
-                          Anthropic Token {providerInfo?.byok?.has_anthropic_key ? "(set)" : ""}
-                        </label>
-                        <input
-                          type="password"
-                          value={cfgAnthropicKey}
-                          onChange={e => setCfgAnthropicKey(e.target.value)}
-                          placeholder={providerInfo?.byok?.has_anthropic_key ? "•••••••• (leave blank to keep)" : "sk-ant-..."}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
-                          Model ID
-                        </label>
-                        <input
-                          type="text"
-                          value={cfgAnthropicModel}
-                          onChange={e => setCfgAnthropicModel(e.target.value)}
-                          placeholder="claude-sonnet-4-5"
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
-                        Gemini API Key {providerInfo?.byok?.has_gemini_key ? "(set)" : "(optional)"}
-                      </label>
-                      <input
-                        type="password"
-                        value={cfgGeminiKey}
-                        onChange={e => setCfgGeminiKey(e.target.value)}
-                        placeholder={providerInfo?.byok?.has_gemini_key ? "•••••••• (leave blank to keep)" : "AIza..."}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {providerFeedback && (
-                <div className="text-xs px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300">
-                  {providerFeedback}
-                </div>
-              )}
-
-              {/* Zero-Setup Alert Notification Channels (Telegram, Discord, Webhook) */}
-              <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-semibold text-white">Alert Notifications</div>
-                    <div className="text-[11px] text-zinc-500">
-                      Push alert snapshots and camera-offline health events to Telegram, Discord, or any webhook.
-                    </div>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-mono text-zinc-500 mb-1">
-                      Telegram bot token {notifStatus?.telegram?.configured ? "(set)" : ""}
-                    </label>
-                    <input
-                      type="password"
-                      value={notifTgToken}
-                      onChange={e => setNotifTgToken(e.target.value)}
-                      placeholder={notifStatus?.telegram?.configured ? "••••••••" : "123456:ABC..."}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-mono text-zinc-500 mb-1">
-                      Telegram chat ID
-                    </label>
-                    <input
-                      type="text"
-                      value={notifTgChat}
-                      onChange={e => setNotifTgChat(e.target.value)}
-                      placeholder="-1001234567890"
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-[10px] font-mono text-zinc-500 mb-1">
-                    Discord webhook URL {notifStatus?.discord?.configured ? "(set)" : ""}
-                  </label>
-                  <input
-                    type="password"
-                    value={notifDiscord}
-                    onChange={e => setNotifDiscord(e.target.value)}
-                    placeholder={notifStatus?.discord?.configured ? "••••••••" : "https://discord.com/api/webhooks/..."}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-mono text-zinc-500 mb-1">
-                    Generic webhook URL (Slack / n8n / Home Assistant)
-                  </label>
-                  <input
-                    type="text"
-                    value={notifWebhook}
-                    onChange={e => setNotifWebhook(e.target.value)}
-                    placeholder="https://hooks.example.com/visionharness"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
-                  />
-                </div>
-                <div className="flex items-center justify-between pt-0.5">
-                  <span className="text-[11px] text-zinc-500">{notifFeedback || ""}</span>
-                  <button
-                    type="button"
-                    onClick={handleSaveNotifConfig}
-                    className="h-7 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-xs font-medium text-zinc-200 transition-colors"
-                  >
-                    Save channels
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="px-5 py-3 bg-[#0c0c0f] border-t border-white/[0.07] flex items-center justify-between gap-2">
-              <span className="text-[11px] font-mono text-zinc-600 truncate">
-                {providerInfo?.env_path || ".env"}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowProviderModal(false)}
-                  className="h-7 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05] transition-colors"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  disabled={providerSaving}
-                  onClick={() => handleSaveProviderConfig(activeProvider)}
-                  className="h-7 px-3.5 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-50 text-xs font-medium transition-colors"
-                >
-                  {providerSaving ? "Saving..." : `Use ${activeProvider === "antigravity" ? "Antigravity" : activeProvider === "native" ? "Native" : "Pi"}`}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* t3code-style Two-Pane Settings Modal (Providers, Server & VPS, Notifications) */}
+      <SettingsModal
+        open={showProviderModal}
+        onClose={() => setShowProviderModal(false)}
+        serverMode={serverMode}
+        setServerMode={setServerMode}
+        serverUrlInput={serverUrlInput}
+        setServerUrlInput={setServerUrlInput}
+        serverTokenInput={serverTokenInput}
+        setServerTokenInput={setServerTokenInput}
+        serverTesting={serverTesting}
+        serverFeedback={serverFeedback}
+        onApplyServerConfig={handleApplyServerConfig}
+        activeProvider={activeProvider}
+        setActiveProvider={setActiveProvider}
+        providerInfo={providerInfo}
+        cfgAnthropicBase={cfgAnthropicBase}
+        setCfgAnthropicBase={setCfgAnthropicBase}
+        cfgAnthropicKey={cfgAnthropicKey}
+        setCfgAnthropicKey={setCfgAnthropicKey}
+        cfgAnthropicModel={cfgAnthropicModel}
+        setCfgAnthropicModel={setCfgAnthropicModel}
+        cfgGeminiKey={cfgGeminiKey}
+        setCfgGeminiKey={setCfgGeminiKey}
+        providerSaving={providerSaving}
+        providerFeedback={providerFeedback}
+        onSaveProviderConfig={handleSaveProviderConfig}
+        onAgyLogin={handleAgyLogin}
+        onRefreshProviderStatus={refreshProviderStatus}
+        notifTgToken={notifTgToken}
+        setNotifTgToken={setNotifTgToken}
+        notifTgChat={notifTgChat}
+        setNotifTgChat={setNotifTgChat}
+        notifDiscord={notifDiscord}
+        setNotifDiscord={setNotifDiscord}
+        notifWebhook={notifWebhook}
+        setNotifWebhook={setNotifWebhook}
+        notifStatus={notifStatus}
+        notifFeedback={notifFeedback}
+        onSaveNotifConfig={handleSaveNotifConfig}
+      />
 
       {/* New Chat Confirmation Modal when a live stream is active */}
       {showNewChatModal && (
