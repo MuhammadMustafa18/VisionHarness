@@ -20,14 +20,14 @@ import {
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { AcpDriverManager, detectAgyStatus, triggerAgyLogin } from "./acp_driver.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..", "..");
 
-// Load root .env into process.env (without overriding already-set env vars)
-function loadRootEnv() {
-  const envPath = path.join(PROJECT_ROOT, ".env");
-  if (!fs.existsSync(envPath)) return;
+// Load .env from VISIONHARNESS_DATA_DIR (desktop app) and/or repo root without overriding already-set env vars
+function loadEnvFile(envPath, override = false) {
+  if (!envPath || !fs.existsSync(envPath)) return;
   const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
   for (const raw of lines) {
     const line = raw.trim();
@@ -39,12 +39,20 @@ function loadRootEnv() {
     if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
       val = val.slice(1, -1);
     }
-    if (!(key in process.env)) {
+    if (override || !(key in process.env)) {
       process.env[key] = val;
     }
   }
 }
+function loadRootEnv(override = false) {
+  if (process.env.VISIONHARNESS_DATA_DIR) {
+    loadEnvFile(path.join(process.env.VISIONHARNESS_DATA_DIR, ".env"), override);
+  }
+  loadEnvFile(path.join(PROJECT_ROOT, ".env"), override);
+}
 loadRootEnv();
+
+const WORKSPACE_CWD = process.env.VISIONHARNESS_DATA_DIR || PROJECT_ROOT;
 
 const PORT = Number(process.env.PI_BRIDGE_PORT || 8787);
 const PYTHON_API_URL = (process.env.VISIONHARNESS_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
@@ -122,6 +130,12 @@ HOW TO ACT:
  * Per-session state: Pi AgentSession + mutable workspace ref updated on each request.
  */
 const sessions = new Map();
+const acpManager = new AcpDriverManager({
+  projectRoot: PROJECT_ROOT,
+  workspaceCwd: WORKSPACE_CWD,
+  pythonApiUrl: PYTHON_API_URL,
+  systemPrompt: VISIONOPS_SYSTEM_PROMPT,
+});
 
 async function callPythonTool(toolName, input, workspaceRef) {
   const res = await fetch(`${PYTHON_API_URL}/api/tools/${encodeURIComponent(toolName)}`, {
@@ -491,7 +505,7 @@ async function getOrCreateSession(sessionId, initialWorkspace) {
   const agentDir = getAgentDir();
   const settingsManager = SettingsManager.inMemory();
   const resourceLoader = new DefaultResourceLoader({
-    cwd: PROJECT_ROOT,
+    cwd: WORKSPACE_CWD,
     agentDir,
     settingsManager,
     systemPromptOverride: () => VISIONOPS_SYSTEM_PROMPT,
@@ -500,7 +514,7 @@ async function getOrCreateSession(sessionId, initialWorkspace) {
 
   const { modelRuntime, model } = await getModelConfig();
   const { session } = await createAgentSession({
-    cwd: PROJECT_ROOT,
+    cwd: WORKSPACE_CWD,
     agentDir,
     modelRuntime,
     model,
@@ -557,10 +571,51 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === "GET" && req.url === "/providers/status") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        active_provider: (process.env.VISIONHARNESS_PROVIDER || "pi").toLowerCase(),
+        antigravity: detectAgyStatus(),
+        pi: {
+          configured: Boolean(
+            (process.env.ANTHROPIC_BASE_URL && (process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_API_KEY)) ||
+              process.env.GEMINI_API_KEY
+          ),
+          model: process.env.ANTHROPIC_MODEL || process.env.GEMINI_MODEL || "",
+        },
+      })
+    );
+    return;
+  }
+
+  if (req.method === "POST" && req.url === "/providers/reload") {
+    loadRootEnv(true);
+    sharedModelRuntime = null;
+    sharedModel = null;
+    sessions.clear();
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ status: "reloaded", active_provider: (process.env.VISIONHARNESS_PROVIDER || "pi").toLowerCase() }));
+    return;
+  }
+
+  if (req.method === "POST" && req.url === "/providers/antigravity/login") {
+    try {
+      const info = triggerAgyLogin();
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(info));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: err?.message || String(err) }));
+    }
+    return;
+  }
+
   if (req.method === "POST" && req.url === "/session/reset") {
     const body = await readJsonBody(req);
     if (body.session_id) {
       sessions.delete(body.session_id);
+      acpManager.reset(body.session_id);
     }
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ status: "reset" }));
@@ -580,12 +635,38 @@ const server = http.createServer(async (req, res) => {
     const sessionId = body.session_id || "default";
     const userPrompt = (body.prompt || "").trim();
     const workspace = body.workspace || {};
+    const provider = (body.provider || process.env.VISIONHARNESS_PROVIDER || "pi").toLowerCase();
 
     res.writeHead(200, {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache",
       Connection: "keep-alive",
     });
+
+    if (provider === "antigravity") {
+      let acpClient = null;
+      activeStreams.add(res);
+      const onClientClose = () => {
+        if (acpClient) acpClient.cancel();
+      };
+      req.on("close", onClientClose);
+      try {
+        acpClient = acpManager.getOrCreate(sessionId, "antigravity");
+        await acpClient.prompt(userPrompt, workspace, (evt) => writeSse(res, evt));
+        writeSse(res, { type: "done", workspace });
+      } catch (err) {
+        if (!isShuttingDown) {
+          console.error("[acp-bridge] Stream error:", err?.stack || err);
+          writeSse(res, { type: "error", message: err?.message || String(err) });
+          writeSse(res, { type: "done", workspace });
+        }
+      } finally {
+        req.off("close", onClientClose);
+        activeStreams.delete(res);
+        if (!res.writableEnded) res.end();
+      }
+      return;
+    }
 
     let unsubscribe = null;
     let activeSession = null;
@@ -681,6 +762,7 @@ async function gracefulShutdown(signal) {
       }
     } catch {}
   }
+  acpManager.shutdownAll();
   for (const streamRes of activeStreams) {
     try {
       if (!streamRes.writableEnded) streamRes.end();
