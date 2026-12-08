@@ -1,8 +1,9 @@
-"""Unified VisionOps Tool Executor for Pi Agent Harness.
+"""Unified VisionOps Tool Executor for the Native Python Agent Harness.
 
 Wraps the existing core CV tools from `react_agent.execute_tool` and adds
-high-value domain tools for video inspection, frame extraction, live CCTV
-management, WhatsApp alert dispatch, and reusable workflow management.
+domain tools for video inspection, frame extraction, live CCTV management,
+camera discovery, dwell/count alert rules, time-windowed event queries,
+WhatsApp alert dispatch, and reusable workflow management.
 """
 
 import os
@@ -20,6 +21,15 @@ from visionharness.runtime.camera_discovery import (
     discover_lan_cameras,
     build_candidate_urls,
     probe_camera_url,
+)
+from visionharness.runtime.model_hub import (
+    search_hf_yolo_models,
+    download_hf_model,
+    list_cached_models,
+)
+from visionharness.runtime.system_compat import (
+    check_model_compatibility,
+    get_system_profile,
 )
 
 DATA_DIR = os.getenv("VISIONHARNESS_DATA_DIR", ".")
@@ -156,6 +166,17 @@ def _manage_live_stream(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -
         spec_dict = tool_input.get("spec") or workspace.get("spec")
         if not spec_dict:
             return {"error": "spec is required to update live stream."}
+        base_spec = worker.spec.model_dump() if worker.spec else {"id": f"live_{session_id}"}
+        if isinstance(spec_dict, dict):
+            merged = dict(base_spec)
+            for k, v in spec_dict.items():
+                if k == "detector" and isinstance(v, dict) and isinstance(merged.get("detector"), dict):
+                    merged["detector"] = {**merged["detector"], **v}
+                elif k == "tracker" and isinstance(v, dict) and isinstance(merged.get("tracker"), dict):
+                    merged["tracker"] = {**merged["tracker"], **v}
+                else:
+                    merged[k] = v
+            spec_dict = merged
         spec = WorkflowSpec.model_validate(spec_dict)
         worker.update_spec(spec)
         dumped = spec.model_dump()
@@ -307,6 +328,11 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     min_consecutive_frames = int(tool_input.get("min_consecutive_frames") or 3)
     min_duration_sec = float(tool_input.get("min_duration_sec") or 0.0)
     max_alerts = tool_input.get("max_alerts")
+    zone_only = bool(tool_input.get("zone_only", False))
+    line_trigger = tool_input.get("line_trigger")
+    min_count = max(1, int(tool_input.get("min_count") or 1))
+    alert_on_absence = bool(tool_input.get("alert_on_absence", False))
+    active_hours = tool_input.get("active_hours")
 
     rule = worker.set_alert_rule(
         classes=classes,
@@ -316,6 +342,11 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         min_consecutive_frames=min_consecutive_frames,
         min_duration_sec=min_duration_sec,
         max_alerts=int(max_alerts) if max_alerts else None,
+        zone_only=zone_only,
+        line_trigger=line_trigger,
+        min_count=min_count,
+        alert_on_absence=alert_on_absence,
+        active_hours=active_hours,
     )
     if worker.spec:
         workspace["spec"] = worker.spec.model_dump()
@@ -345,6 +376,118 @@ def _query_events(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict
     )
 
 
+def _search_hf_models(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
+    query = tool_input.get("query") or "yolo"
+    limit = int(tool_input.get("limit") or 6)
+    res = search_hf_yolo_models(query=query, limit=limit)
+    if "system_profile" not in res:
+        res["system_profile"] = get_system_profile()
+    res["cached_models"] = list_cached_models()
+    res["yolo_world_fallback"] = "yolov8s-worldv2.pt"
+    return res
+
+
+def _load_custom_model(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
+    mode = (tool_input.get("mode") or "huggingface").lower()
+    session_id = tool_input.get("session_id") or workspace.get("session_id") or "default_live"
+    classes = tool_input.get("classes")
+    if isinstance(classes, str):
+        classes = [c.strip() for c in classes.split(",") if c.strip()]
+
+    download_info: Dict[str, Any] = {}
+    compatibility: Dict[str, Any] = {}
+    if mode == "yolo_world":
+        local_path = "yolov8s-worldv2.pt"
+        if not classes:
+            return {"error": "classes list is required when mode='yolo_world' (e.g. ['hard hat', 'forklift'])."}
+        compatibility = check_model_compatibility(
+            filename=local_path,
+            size_mb=26.0,
+            mode="yolo_world",
+        )
+        if not compatibility["compatible"]:
+            return {
+                "status": "incompatible",
+                "mode": mode,
+                "model": local_path,
+                "error": "; ".join(compatibility["blockers"]),
+                "compatibility": compatibility,
+            }
+    elif mode == "local":
+        local_path = (tool_input.get("local_path") or "").strip()
+        if not local_path or not os.path.exists(local_path):
+            return {"error": f"Local model file '{local_path}' not found."}
+        local_mb = round(os.path.getsize(local_path) / (1024 * 1024), 2)
+        compatibility = check_model_compatibility(
+            filename=local_path,
+            size_mb=local_mb,
+            mode="local",
+        )
+        if not compatibility["compatible"]:
+            return {
+                "status": "incompatible",
+                "mode": mode,
+                "model": local_path,
+                "error": "; ".join(compatibility["blockers"]),
+                "compatibility": compatibility,
+            }
+    else:
+        repo_id = (tool_input.get("repo_id") or "").strip()
+        if not repo_id:
+            return {"error": "repo_id is required when mode='huggingface'."}
+        download_info = download_hf_model(repo_id=repo_id, filename=tool_input.get("filename"))
+        if download_info.get("status") in ("error", "incompatible"):
+            return download_info
+        local_path = download_info["local_path"]
+        compatibility = download_info.get("compatibility") or {}
+
+    worker = LiveStreamRegistry.get(session_id)
+    if worker:
+        try:
+            swap = worker.hot_swap_model(local_path, classes=classes)
+        except Exception as exc:
+            # Evict corrupted HF cache files so future retries re-download cleanly
+            if mode == "huggingface" and local_path and os.path.exists(local_path):
+                try:
+                    os.remove(local_path)
+                except Exception:
+                    pass
+            return {
+                "status": "error",
+                "mode": mode,
+                "model": local_path,
+                "error": f"Failed to load model '{local_path}': {exc}",
+                **({"compatibility": compatibility} if compatibility else {}),
+                **({"download": download_info} if download_info else {}),
+            }
+        if worker.spec:
+            workspace["spec"] = worker.spec.model_dump()
+        return {
+            **swap,
+            "mode": mode,
+            "session_id": session_id,
+            **({"compatibility": compatibility} if compatibility else {}),
+            **({"download": download_info} if download_info else {}),
+        }
+
+    spec = dict(workspace.get("spec") or {"id": f"live_{session_id}", "detector": {}})
+    det = dict(spec.get("detector") or {})
+    det["model"] = local_path
+    if classes:
+        det["classes"] = classes
+    spec["detector"] = det
+    workspace["spec"] = spec
+    return {
+        "status": "ready",
+        "mode": mode,
+        "model": local_path,
+        "classes": classes or [],
+        "message": "Model cached and staged in workspace spec. Connect a live stream to start inference.",
+        **({"compatibility": compatibility} if compatibility else {}),
+        **({"download": download_info} if download_info else {}),
+    }
+
+
 def execute_vision_tool(tool_name: str, tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
     """Dispatch any VisionOps tool and return a JSON-serializable result dict."""
     if tool_name in LEGACY_TOOLS:
@@ -365,6 +508,10 @@ def execute_vision_tool(tool_name: str, tool_input: Dict[str, Any], workspace: D
         return _list_alerts(tool_input, workspace)
     if tool_name == "query_events":
         return _query_events(tool_input, workspace)
+    if tool_name == "search_hf_models":
+        return _search_hf_models(tool_input, workspace)
+    if tool_name == "load_custom_model":
+        return _load_custom_model(tool_input, workspace)
     if tool_name == "send_whatsapp_alert":
         return _send_whatsapp_alert(tool_input, workspace)
     if tool_name == "manage_workflows":
