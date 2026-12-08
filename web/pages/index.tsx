@@ -2866,8 +2866,8 @@ Capabilities:
                       <div
                         className={
                           msg.sender === "user"
-                            ? "rounded-xl px-3.5 py-2 text-[13.5px] leading-relaxed max-w-[88%] bg-white/[0.07] border border-white/[0.09] text-zinc-100"
-                            : "w-full px-0.5 py-0.5 vh-prose"
+                            ? "rounded-[18px] rounded-br-[5px] px-3.5 py-2 text-[13.5px] leading-relaxed max-w-[85%] bg-[#0A84FF] text-white shadow-[0_2px_10px_rgba(10,132,255,0.22)] selection:bg-white/30 selection:text-white"
+                            : "rounded-[18px] rounded-bl-[5px] px-3.5 py-2.5 max-w-[90%] bg-white/[0.08] backdrop-blur-xl border border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_16px_rgba(0,0,0,0.28)] vh-prose"
                         }
                       >
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
@@ -2878,7 +2878,7 @@ Capabilities:
                         </ReactMarkdown>
                       </div>
                       )}
-                      <span className="text-[10.5px] font-mono tabular-nums text-zinc-600 px-0.5">
+                      <span className="text-[10.5px] font-mono tabular-nums text-zinc-600 px-1">
                         {msg.timestamp}
                       </span>
                     </div>
@@ -2887,55 +2887,53 @@ Capabilities:
                 <div ref={chatEndRef} />
               </div>
 
-              {/* t3code-style Prompt Composer */}
-              <div className="p-3 border-t border-white/[0.07] bg-[#0c0c0f] shrink-0">
+              {/* iMessage / Liquid Glass Prompt Composer */}
+              <div className="px-3 py-2.5 border-t border-white/[0.07] bg-[#0c0c0f] shrink-0 space-y-2">
+                {videoFile && (
+                  <div className="flex items-center justify-between px-3 py-1 rounded-full bg-white/[0.06] border border-white/[0.1] text-[11.5px] text-zinc-200">
+                    <span className="truncate font-mono">{videoFile.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => setVideoFile(null)}
+                      className="text-zinc-400 hover:text-white ml-2"
+                    >
+                      <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    </button>
+                  </div>
+                )}
                 <form
                   onSubmit={handleSendPrompt}
-                  className="bg-[#111115] border border-white/[0.09] rounded-xl p-2.5 space-y-2 focus-within:border-white/[0.22] transition-colors"
+                  className="flex items-end gap-2"
                 >
-                  {videoFile && (
-                    <div className="flex items-center justify-between px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11.5px] text-zinc-300">
-                      <span className="truncate font-mono">{videoFile.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => setVideoFile(null)}
-                        className="text-zinc-500 hover:text-zinc-200 ml-2"
-                      >
-                        <X className="w-3.5 h-3.5" strokeWidth={1.6} />
-                      </button>
-                    </div>
-                  )}
-                  <textarea
-                    value={prompt}
-                    onChange={e => setPrompt(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        handleSendPrompt();
-                      }
-                    }}
-                    rows={2}
-                    placeholder="Ask VisionHarness or paste a CCTV URL..."
-                    className="w-full bg-transparent border-none outline-none text-[13.5px] leading-relaxed text-zinc-100 placeholder-zinc-500 resize-none px-1"
-                  />
-                  <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.06]">
-                    <div className="flex items-center gap-1.5">
-                      <label className="cursor-pointer h-7 w-7 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors" title="Attach video">
-                        <Paperclip className="w-3.5 h-3.5" strokeWidth={1.6} />
-                        <input
-                          type="file"
-                          accept="video/*"
-                          className="hidden"
-                          onChange={e => {
-                            const f = e.target.files?.[0];
-                            if (f) setVideoFile(f);
-                          }}
-                        />
-                      </label>
-                      <span className="text-[10.5px] font-mono text-zinc-600 hidden sm:inline">
-                        Enter to send
-                      </span>
-                    </div>
+                  <label
+                    className="cursor-pointer w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] backdrop-blur-md flex items-center justify-center text-zinc-200 transition-colors shrink-0 mb-0.5"
+                    title="Attach video"
+                  >
+                    <Plus className="w-4 h-4" strokeWidth={2} />
+                    <input
+                      type="file"
+                      accept="video/*"
+                      className="hidden"
+                      onChange={e => {
+                        const f = e.target.files?.[0];
+                        if (f) setVideoFile(f);
+                      }}
+                    />
+                  </label>
+                  <div className="flex-1 flex items-end gap-1.5 rounded-[20px] bg-white/[0.06] backdrop-blur-xl border border-white/[0.12] focus-within:border-white/[0.25] pl-3.5 pr-1.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors">
+                    <textarea
+                      value={prompt}
+                      onChange={e => setPrompt(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          handleSendPrompt();
+                        }
+                      }}
+                      rows={1}
+                      placeholder="Ask VisionHarness..."
+                      className="flex-1 bg-transparent border-none outline-none text-[13.5px] leading-snug text-zinc-100 placeholder-zinc-500 resize-none py-1 max-h-28 overflow-y-auto"
+                    />
                     {isPlanning ? (
                       <button
                         type="button"
@@ -2943,19 +2941,19 @@ Capabilities:
                           agentAbortRef.current?.abort();
                           setIsPlanning(false);
                         }}
-                        className="h-7 px-2.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/35 text-red-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                        title="Stop"
+                        className="w-7 h-7 rounded-full bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 flex items-center justify-center transition-colors shrink-0"
                       >
-                        <Square className="w-3 h-3" strokeWidth={1.75} />
-                        <span>Stop</span>
+                        <Square className="w-3 h-3 fill-current" />
                       </button>
                     ) : (
                       <button
                         type="submit"
                         disabled={!prompt.trim() && !videoFile}
-                        className="h-7 px-3 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-35"
+                        title="Send"
+                        className="w-7 h-7 rounded-full bg-[#0A84FF] hover:bg-[#007AFF] disabled:bg-white/[0.08] disabled:text-zinc-500 text-white flex items-center justify-center transition-colors shrink-0"
                       >
-                        <span>Send</span>
-                        <Send className="w-3 h-3" strokeWidth={1.75} />
+                        <ArrowUp className="w-3.5 h-3.5" strokeWidth={2.2} />
                       </button>
                     )}
                   </div>
