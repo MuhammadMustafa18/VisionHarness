@@ -48,6 +48,7 @@ import {
   Trash,
   PanelLeft,
   Bell,
+  MessageCircle,
   Check,
   LogOut,
   QrCode,
@@ -300,7 +301,7 @@ export default function VisionHarnessApp() {
     window.addEventListener("mouseup", onMouseUp);
   };
   const [activeMediaFilter, setActiveMediaFilter] = useState<"all" | "live" | "videos" | "models" | "alerts">("all");
-  const [activeTab, setActiveTab] = useState<"workspace" | "wall" | "alerts">("workspace");
+  const [activeTab, setActiveTab] = useState<"workspace" | "wall" | "alerts" | "whatsapp">("workspace");
   const [liveWallStreams, setLiveWallStreams] = useState<any[]>([]);
   const [modelPoolStats, setModelPoolStats] = useState<{ count: number; loaded_models: string[] }>({ count: 0, loaded_models: [] });
   const [notifTgToken, setNotifTgToken] = useState("");
@@ -2194,7 +2195,7 @@ Capabilities:
               )}
             </button>
 
-            {/* Alerts & WhatsApp */}
+            {/* Alerts */}
             <button
               onClick={() => {
                 setActiveTab("alerts");
@@ -2207,12 +2208,9 @@ Capabilities:
                   ? "bg-white/[0.09] border-white/[0.1] text-zinc-100"
                   : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]"
               }`}
-              title="Alerts & Notifications"
+              title="Captured Alerts & Screenshots"
             >
-              <div className="relative shrink-0">
-                <Bell className={`w-4 h-4 ${theme === "light" ? "text-[#007AFF]" : "text-[#0A84FF]"}`} strokeWidth={1.6} />
-                <span className={`absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full ${waConnected ? "bg-emerald-400" : "bg-zinc-600"}`} />
-              </div>
+              <Bell className={`w-4 h-4 shrink-0 ${theme === "light" ? "text-[#007AFF]" : "text-[#0A84FF]"}`} strokeWidth={1.6} />
               {!sidebarCollapsed && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Alerts</span>
@@ -2220,11 +2218,38 @@ Capabilities:
                     <span className="text-[10.5px] font-mono tabular-nums px-1.5 py-0.5 rounded-full bg-[#0A84FF] text-white leading-none">
                       {unreadAlertCount}
                     </span>
-                  ) : (
+                  ) : detectionAlerts.length > 0 ? (
                     <span className="text-[11px] font-mono tabular-nums text-zinc-500">
-                      {detectionAlerts.length > 0 ? detectionAlerts.length : waConnected ? "on" : "off"}
+                      {detectionAlerts.length}
                     </span>
-                  )}
+                  ) : null}
+                </div>
+              )}
+            </button>
+
+            {/* WhatsApp Notification Gateway */}
+            <button
+              onClick={() => {
+                setActiveTab("whatsapp");
+                setSelectedComponent(null);
+              }}
+              className={`w-full h-9 flex items-center gap-3 px-3 rounded-xl text-[13.5px] font-medium transition-colors text-left border ${
+                activeTab === "whatsapp"
+                  ? "bg-white/[0.09] border-white/[0.1] text-zinc-100"
+                  : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]"
+              }`}
+              title="WhatsApp CCTV Alert Center"
+            >
+              <div className="relative shrink-0">
+                <MessageCircle className={`w-4 h-4 ${theme === "light" ? "text-[#007AFF]" : "text-[#0A84FF]"}`} strokeWidth={1.6} />
+                <span className={`absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full ${waConnected ? "bg-emerald-400" : "bg-zinc-600"}`} />
+              </div>
+              {!sidebarCollapsed && (
+                <div className="flex items-center justify-between flex-1 min-w-0">
+                  <span className="truncate">WhatsApp</span>
+                  <span className="text-[11px] font-mono tabular-nums text-zinc-500">
+                    {waConnected ? "on" : "off"}
+                  </span>
                 </div>
               )}
             </button>
@@ -2325,6 +2350,8 @@ Capabilities:
           <div data-tauri-drag-region className="flex items-center gap-2.5 min-w-0">
             {activeTab === "alerts" ? (
               <Bell className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
+            ) : activeTab === "whatsapp" ? (
+              <MessageCircle className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
             ) : activeTab === "wall" ? (
               <Layers className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
             ) : (
@@ -2333,6 +2360,8 @@ Capabilities:
             <span className="text-[13px] font-medium text-zinc-400 truncate pointer-events-none">
               {activeTab === "alerts"
                 ? "Alerts"
+                : activeTab === "whatsapp"
+                ? "WhatsApp"
                 : activeTab === "wall"
                 ? "Live wall"
                 : selectedComponent
@@ -2341,11 +2370,17 @@ Capabilities:
             </span>
             <span className="text-zinc-700 pointer-events-none">/</span>
             <span className="text-[13px] font-medium text-zinc-100 truncate pointer-events-none">
-              {activeTab === "alerts" ? "Notifications" : activeTab === "wall" ? "Multi-camera" : "Vision workspace"}
+              {activeTab === "alerts"
+                ? "Captured alerts"
+                : activeTab === "whatsapp"
+                ? "Notification Gateways"
+                : activeTab === "wall"
+                ? "Multi-camera"
+                : "Vision workspace"}
             </span>
           </div>
           <div className="flex items-center gap-2 text-zinc-400 text-xs shrink-0">
-            {activeTab === "alerts" ? (
+            {(activeTab === "alerts" || activeTab === "whatsapp") ? (
               <button
                 type="button"
                 onClick={() => setActiveTab("workspace")}
@@ -2498,8 +2533,8 @@ Capabilities:
           /* =========================================================================
              ALERTS & WHATSAPP INTEGRATION TAB VIEW (Dedicated Full-Screen Hub)
              ========================================================================= */
-          <div className="flex-1 overflow-y-auto px-8 py-10 select-text bg-[var(--bg-app)]">
-            <div className="max-w-3xl mx-auto space-y-8">
+          <div className="flex-1 overflow-y-auto px-6 py-8 select-text bg-[var(--bg-app)]">
+            <div className="w-full space-y-8">
               
               {/* Unified Real-Time Detection Alerts Feed */}
               <div className="space-y-4">
@@ -2560,9 +2595,12 @@ Capabilities:
                     );
                   }
                   return (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
                       {filtered.map(a => (
-                        <div key={a.id} className="rounded-xl border border-white/[0.08] bg-[#101014] overflow-hidden">
+                        <div
+                          key={a.id}
+                          className="group relative aspect-[4/3] rounded-2xl bg-black overflow-hidden shadow-sm"
+                        >
                           {a.clip_url ? (
                             <video
                               src={apiUrl(`${a.clip_url}`)}
@@ -2570,51 +2608,59 @@ Capabilities:
                               controls
                               playsInline
                               preload="metadata"
-                              className="w-full h-48 object-cover bg-black"
+                              className="w-full h-full object-cover bg-black block"
                             />
                           ) : a.screenshot_url ? (
-                            <a href={apiUrl(`${a.screenshot_url}`)} target="_blank" rel="noreferrer">
+                            <a href={apiUrl(`${a.screenshot_url}`)} target="_blank" rel="noreferrer" className="block w-full h-full">
                               <img
                                 src={apiUrl(`${a.screenshot_url}`)}
                                 alt={a.rule_label}
-                                className="w-full h-48 object-cover bg-black"
+                                className="w-full h-full object-cover bg-black block transition-transform duration-300 group-hover:scale-[1.03]"
                               />
                             </a>
-                          ) : null}
-                          <div className="p-3.5 space-y-1.5">
+                          ) : (
+                            <div className="w-full h-full bg-[#101014]" />
+                          )}
+                          <div
+                            className={`pointer-events-none absolute inset-x-0 ${
+                              a.clip_url
+                                ? "top-0 bg-gradient-to-b from-black/85 via-black/45 to-transparent"
+                                : "bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent"
+                            } p-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200 space-y-1`}
+                          >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[13px] font-medium text-zinc-100 truncate">{a.rule_label}</span>
+                              <span className="text-[13px] font-medium text-white truncate">{a.rule_label}</span>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 {a.clip_url && (
-                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-zinc-300">
+                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.12] border border-white/[0.14] text-zinc-100">
                                     clip
                                   </span>
                                 )}
-                                <span className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-300">
+                                <span className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-white/[0.12] text-zinc-100">
                                   {a.count} detected
                                 </span>
                               </div>
                             </div>
                             {(a.zone_name || (a.track_ids && a.track_ids.length > 0)) && (
-                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-zinc-400">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-zinc-200">
                                 {a.zone_name && (
-                                  <span className="px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.07]">
+                                  <span className="px-1.5 py-0.5 rounded bg-white/[0.1] border border-white/[0.12]">
                                     zone: {a.zone_name}
                                   </span>
                                 )}
                                 {a.track_ids && a.track_ids.length > 0 && (
-                                  <span className="px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.07]">
+                                  <span className="px-1.5 py-0.5 rounded bg-white/[0.1] border border-white/[0.12]">
                                     tracks: {a.track_ids.map((t: number) => `#${t}`).join(", ")}
                                   </span>
                                 )}
                               </div>
                             )}
                             {a.vlm_reason && (
-                              <p className="text-[11.5px] text-zinc-400 leading-snug">
+                              <p className="text-[11.5px] text-zinc-200 leading-snug">
                                 VLM: {a.vlm_reason}
                               </p>
                             )}
-                            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-500 pt-0.5">
+                            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-300 pt-0.5">
                               <span className="truncate">{a.camera_label || a.session_id}</span>
                               <span className="shrink-0">{a.timestamp}</span>
                             </div>
@@ -2625,9 +2671,17 @@ Capabilities:
                   );
                 })()}
               </div>
+            </div>
+          </div>
+        ) : activeTab === "whatsapp" ? (
+          /* =========================================================================
+             WHATSAPP NOTIFICATION GATEWAY TAB VIEW
+             ========================================================================= */
+          <div className="flex-1 overflow-y-auto px-8 py-10 select-text bg-[var(--bg-app)]">
+            <div className="max-w-3xl mx-auto space-y-8">
 
               {/* Header Title */}
-              <div className="pt-4 border-t border-zinc-900">
+              <div>
                 <div className="flex items-center gap-2 text-xs font-mono text-zinc-500 uppercase tracking-wider mb-1">
                   <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
                   Real-Time Notification Gateways
