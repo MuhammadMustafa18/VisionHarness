@@ -31,9 +31,24 @@ for pkg in ("ultralytics", "supervision", "cv2"):
     except Exception as exc:  # pragma: no cover - build-time diagnostics
         print(f"[spec] could not collect {pkg}: {exc}")
 
-# uvicorn resolves its loop/protocol implementations dynamically.
+# Include VisionHarness runtime configs (e.g. CCTV ByteTrack YAML).
+cctv_tracker = os.path.join(ROOT, "visionharness", "runtime", "bytetrack_cctv.yaml")
+if os.path.exists(cctv_tracker):
+    datas.append((cctv_tracker, os.path.join("visionharness", "runtime")))
+
+# uvicorn and VisionHarness submodules resolved dynamically.
 hiddenimports += collect_submodules("uvicorn")
-hiddenimports += ["visionharness.server", "visionharness.desktop_server"]
+hiddenimports += collect_submodules("visionharness.harness")
+hiddenimports += [
+    "visionharness.server",
+    "visionharness.desktop_server",
+    "visionharness.mcp_server",
+    "visionharness.runtime.model_hub",
+    "visionharness.runtime.system_compat",
+    "requests",
+    "psutil",
+    "multipart",
+]
 
 a = Analysis(
     [os.path.join(ROOT, "visionharness", "desktop_server.py")],
