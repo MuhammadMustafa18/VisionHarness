@@ -287,7 +287,69 @@ export default function VisionHarnessApp() {
     window.addEventListener("mouseup", onMouseUp);
   };
   const [activeMediaFilter, setActiveMediaFilter] = useState<"all" | "live" | "videos" | "models" | "alerts">("all");
-  const [activeTab, setActiveTab] = useState<"workspace" | "alerts">("workspace");
+  const [activeTab, setActiveTab] = useState<"workspace" | "wall" | "alerts">("workspace");
+  const [liveWallStreams, setLiveWallStreams] = useState<any[]>([]);
+  const [modelPoolStats, setModelPoolStats] = useState<{ count: number; loaded_models: string[] }>({ count: 0, loaded_models: [] });
+  const [notifTgToken, setNotifTgToken] = useState("");
+  const [notifTgChat, setNotifTgChat] = useState("");
+  const [notifDiscord, setNotifDiscord] = useState("");
+  const [notifWebhook, setNotifWebhook] = useState("");
+  const [notifStatus, setNotifStatus] = useState<any>(null);
+  const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+
+  const refreshLiveWall = async () => {
+    try {
+      const res = await apiFetch("/api/live/streams", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setLiveWallStreams(Array.isArray(data.streams) ? data.streams : []);
+      if (data.model_pool) setModelPoolStats(data.model_pool);
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (activeTab !== "wall") return;
+    refreshLiveWall();
+    const t = window.setInterval(refreshLiveWall, 3000);
+    return () => window.clearInterval(t);
+  }, [activeTab]);
+
+  const refreshNotifConfig = async () => {
+    try {
+      const res = await apiFetch("/api/notifications/config", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setNotifStatus(data);
+      if (data.telegram?.chat_id) setNotifTgChat(data.telegram.chat_id);
+      if (data.webhook?.url) setNotifWebhook(data.webhook.url);
+    } catch {}
+  };
+
+  const handleSaveNotifConfig = async () => {
+    setNotifFeedback(null);
+    try {
+      const res = await apiFetch("/api/notifications/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          telegram_bot_token: notifTgToken || undefined,
+          telegram_chat_id: notifTgChat || undefined,
+          discord_webhook_url: notifDiscord || undefined,
+          webhook_url: notifWebhook || undefined,
+        }),
+      });
+      if (!res.ok) {
+        setNotifFeedback(`Error: ${res.status}`);
+      } else {
+        setNotifTgToken("");
+        setNotifDiscord("");
+        setNotifFeedback("Notification channels saved.");
+        await refreshNotifConfig();
+      }
+    } catch (e: any) {
+      setNotifFeedback(`Failed: ${e?.message || e}`);
+    }
+  };
 
   // Unified Detection Alerts State
   const [detectionAlerts, setDetectionAlerts] = useState<any[]>([]);
@@ -1866,6 +1928,33 @@ Capabilities:
               {!sidebarCollapsed && <span className="truncate">Workspace</span>}
             </button>
 
+            {/* Multi-Camera Live Wall */}
+            <button
+              onClick={() => {
+                setActiveTab("wall");
+                setSelectedComponent(null);
+                refreshLiveWall();
+              }}
+              className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium transition-colors text-left border ${
+                activeTab === "wall"
+                  ? "bg-white/[0.07] border-white/[0.08] text-zinc-100"
+                  : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]"
+              }`}
+              title="Multi-camera live wall"
+            >
+              <Layers className="w-4 h-4 shrink-0 text-zinc-400" strokeWidth={1.6} />
+              {!sidebarCollapsed && (
+                <div className="flex items-center justify-between flex-1 min-w-0">
+                  <span className="truncate">Live wall</span>
+                  {liveWallStreams.length > 0 && (
+                    <span className="text-[11px] font-mono tabular-nums text-zinc-500">
+                      {liveWallStreams.length}
+                    </span>
+                  )}
+                </div>
+              )}
+            </button>
+
             {/* Alerts & WhatsApp */}
             <button
               onClick={() => {
@@ -1901,11 +1990,13 @@ Capabilities:
             onClick={() => {
               setProviderFeedback(null);
               setServerFeedback(null);
+              setNotifFeedback(null);
               const cfg = getServerConfig();
               setServerMode(cfg.isRemote ? "remote" : "local");
               setServerUrlInput(cfg.url);
               setServerTokenInput(cfg.token);
               refreshProviderStatus();
+              refreshNotifConfig();
               setShowProviderModal(true);
             }}
             className="w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition-colors text-left"
@@ -1994,13 +2085,95 @@ Capabilities:
               </button>
             ) : null}
             <span className="font-mono text-neutral-500">
-              {activeTab === "alerts" ? "Integrations" : "Vision Workspace"}
+              {activeTab === "alerts" ? "Alerts" : activeTab === "wall" ? "Live wall" : "Vision workspace"}
             </span>
           </div>
         </header>
 
-        {/* Component Detail View, Alerts View, or Live/Canvas Studio */}
-        {activeTab === "alerts" ? (
+        {/* Multi-Camera Live Wall, Alerts View, Component Detail, or Live/Canvas Studio */}
+        {activeTab === "wall" ? (
+          <div className="flex-1 overflow-y-auto px-6 py-6 bg-[#09090b]">
+            <div className="max-w-6xl mx-auto space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-medium text-zinc-100 tracking-tight">Multi-camera live wall</h2>
+                  <p className="text-xs text-zinc-500 mt-0.5 font-mono tabular-nums">
+                    {liveWallStreams.length} active stream{liveWallStreams.length === 1 ? "" : "s"} · {modelPoolStats.count} shared model{modelPoolStats.count === 1 ? "" : "s"} in pool
+                  </p>
+                </div>
+                <button
+                  onClick={refreshLiveWall}
+                  className="h-7 px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-300 flex items-center gap-1.5 transition-colors"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.6} />
+                  <span>Refresh</span>
+                </button>
+              </div>
+
+              {liveWallStreams.length === 0 ? (
+                <div className="rounded-xl border border-white/[0.07] bg-[#0c0c0f] p-12 text-center space-y-2">
+                  <p className="text-sm font-medium text-zinc-300">No active cameras running</p>
+                  <p className="text-xs text-zinc-500">
+                    Connect one or more RTSP cameras or shared tabs from Workspace to monitor them simultaneously here.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {liveWallStreams.map(cam => {
+                    const health = cam.health_status || (cam.is_connected ? "online" : "offline");
+                    return (
+                      <div
+                        key={cam.session_id}
+                        onClick={() => {
+                          setActiveSessionId(cam.session_id);
+                          setActiveTab("workspace");
+                        }}
+                        className="group cursor-pointer rounded-xl border border-white/[0.07] hover:border-white/[0.16] bg-[#0c0c0f] overflow-hidden transition-colors"
+                      >
+                        <div className="relative aspect-video bg-black overflow-hidden">
+                          <img
+                            src={apiUrl(`/api/live/${cam.session_id}/feed`)}
+                            alt={cam.camera_label || cam.session_id}
+                            className="w-full h-full object-cover"
+                          />
+                          <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/[0.1] text-[11px] font-mono">
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                health === "online"
+                                  ? "bg-emerald-400"
+                                  : health === "reconnecting"
+                                  ? "bg-amber-400 animate-pulse"
+                                  : "bg-red-400"
+                              }`}
+                            />
+                            <span className="text-zinc-200">{health}</span>
+                          </div>
+                          <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/[0.1] text-[11px] font-mono tabular-nums text-zinc-300">
+                            {cam.fps} fps
+                          </div>
+                        </div>
+                        <div className="p-3 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[13px] font-medium text-zinc-100 truncate">
+                              {cam.camera_label || cam.session_id}
+                            </span>
+                            <span className="text-[11px] font-mono tabular-nums text-zinc-500 shrink-0">
+                              {cam.rules_count || 0} rule{(cam.rules_count || 0) === 1 ? "" : "s"}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-500">
+                            <span className="truncate">{cam.model || "yolo11n.pt"}</span>
+                            <span>{cam.active_tracks} tracks · {cam.current_inside} in zone</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : activeTab === "alerts" ? (
           /* =========================================================================
              ALERTS & WHATSAPP INTEGRATION TAB VIEW (Dedicated Full-Screen Hub)
              ========================================================================= */
@@ -2068,24 +2241,59 @@ Capabilities:
                   return (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {filtered.map(a => (
-                        <div key={a.id} className="rounded-2xl border border-zinc-800 bg-[#121316] overflow-hidden shadow-lg">
-                          {a.screenshot_url && (
+                        <div key={a.id} className="rounded-xl border border-white/[0.08] bg-[#101014] overflow-hidden">
+                          {a.clip_url ? (
+                            <video
+                              src={apiUrl(`${a.clip_url}`)}
+                              poster={a.screenshot_url ? apiUrl(`${a.screenshot_url}`) : undefined}
+                              controls
+                              playsInline
+                              preload="metadata"
+                              className="w-full h-48 object-cover bg-black"
+                            />
+                          ) : a.screenshot_url ? (
                             <a href={apiUrl(`${a.screenshot_url}`)} target="_blank" rel="noreferrer">
                               <img
                                 src={apiUrl(`${a.screenshot_url}`)}
                                 alt={a.rule_label}
-                                className="w-full h-44 object-cover bg-black"
+                                className="w-full h-48 object-cover bg-black"
                               />
                             </a>
-                          )}
+                          ) : null}
                           <div className="p-3.5 space-y-1.5">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-white truncate">{a.rule_label}</span>
-                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 shrink-0">
-                                {a.count} detected
-                              </span>
+                              <span className="text-[13px] font-medium text-zinc-100 truncate">{a.rule_label}</span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {a.clip_url && (
+                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-zinc-300">
+                                    clip
+                                  </span>
+                                )}
+                                <span className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-300">
+                                  {a.count} detected
+                                </span>
+                              </div>
                             </div>
-                            <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
+                            {(a.zone_name || (a.track_ids && a.track_ids.length > 0)) && (
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-zinc-400">
+                                {a.zone_name && (
+                                  <span className="px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.07]">
+                                    zone: {a.zone_name}
+                                  </span>
+                                )}
+                                {a.track_ids && a.track_ids.length > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.07]">
+                                    tracks: {a.track_ids.map((t: number) => `#${t}`).join(", ")}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {a.vlm_reason && (
+                              <p className="text-[11.5px] text-zinc-400 leading-snug">
+                                VLM: {a.vlm_reason}
+                              </p>
+                            )}
+                            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-500 pt-0.5">
                               <span className="truncate">{a.camera_label || a.session_id}</span>
                               <span className="shrink-0">{a.timestamp}</span>
                             </div>
@@ -3039,6 +3247,78 @@ Capabilities:
                   {providerFeedback}
                 </div>
               )}
+
+              {/* Zero-Setup Alert Notification Channels (Telegram, Discord, Webhook) */}
+              <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-semibold text-white">Alert Notifications</div>
+                    <div className="text-[11px] text-zinc-500">
+                      Push alert snapshots and camera-offline health events to Telegram, Discord, or any webhook.
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-mono text-zinc-500 mb-1">
+                      Telegram bot token {notifStatus?.telegram?.configured ? "(set)" : ""}
+                    </label>
+                    <input
+                      type="password"
+                      value={notifTgToken}
+                      onChange={e => setNotifTgToken(e.target.value)}
+                      placeholder={notifStatus?.telegram?.configured ? "••••••••" : "123456:ABC..."}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-mono text-zinc-500 mb-1">
+                      Telegram chat ID
+                    </label>
+                    <input
+                      type="text"
+                      value={notifTgChat}
+                      onChange={e => setNotifTgChat(e.target.value)}
+                      placeholder="-1001234567890"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono text-zinc-500 mb-1">
+                    Discord webhook URL {notifStatus?.discord?.configured ? "(set)" : ""}
+                  </label>
+                  <input
+                    type="password"
+                    value={notifDiscord}
+                    onChange={e => setNotifDiscord(e.target.value)}
+                    placeholder={notifStatus?.discord?.configured ? "••••••••" : "https://discord.com/api/webhooks/..."}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono text-zinc-500 mb-1">
+                    Generic webhook URL (Slack / n8n / Home Assistant)
+                  </label>
+                  <input
+                    type="text"
+                    value={notifWebhook}
+                    onChange={e => setNotifWebhook(e.target.value)}
+                    placeholder="https://hooks.example.com/visionharness"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
+                  />
+                </div>
+                <div className="flex items-center justify-between pt-0.5">
+                  <span className="text-[11px] text-zinc-500">{notifFeedback || ""}</span>
+                  <button
+                    type="button"
+                    onClick={handleSaveNotifConfig}
+                    className="h-7 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-xs font-medium text-zinc-200 transition-colors"
+                  >
+                    Save channels
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="px-5 py-3 bg-[#0c0c0f] border-t border-white/[0.07] flex items-center justify-between gap-2">
