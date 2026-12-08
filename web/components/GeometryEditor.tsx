@@ -38,6 +38,7 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
 }) => {
   const isImageFeed = /\/(feed|snapshot)(\?|$)|\.(jpg|jpeg|png|webp)(\?|$)/i.test(videoUrl);
   const [isEditing, setIsEditing] = useState(true);
+  const [activeZoneIdx, setActiveZoneIdx] = useState(0);
   const [mode, setMode] = useState<"polygon" | "line">(() => (initialLines.length > 0 && initialZones.length === 0 ? "line" : "polygon"));
 
   // Normalized zones state (0.0 to 1.0)
@@ -323,11 +324,81 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
     }
   };
 
-  const activeZone = zones[0] || { name: "active_zone", polygon: [] };
+  const handleAddZone = () => {
+    const offset = (zones.length % 4) * 0.06;
+    const nextIdx = zones.length;
+    const newZone: Zone = {
+      name: `zone_${nextIdx + 1}`,
+      polygon: [
+        { x: Number(Math.min(0.7, 0.2 + offset).toFixed(3)), y: Number(Math.min(0.7, 0.25 + offset).toFixed(3)) },
+        { x: Number(Math.min(0.95, 0.65 + offset).toFixed(3)), y: Number(Math.min(0.7, 0.25 + offset).toFixed(3)) },
+        { x: Number(Math.min(0.95, 0.65 + offset).toFixed(3)), y: Number(Math.min(0.95, 0.7 + offset).toFixed(3)) },
+        { x: Number(Math.min(0.7, 0.2 + offset).toFixed(3)), y: Number(Math.min(0.95, 0.7 + offset).toFixed(3)) },
+      ],
+    };
+    const nextZones = [...zones, newZone];
+    setZones(nextZones);
+    setActiveZoneIdx(nextIdx);
+    setMode("polygon");
+    setIsEditing(true);
+    if (onSave) {
+      onSave({ geometry_type: "polygon", zones: nextZones, lines });
+    }
+  };
+
+  const handleDeleteZone = (idx: number) => {
+    if (zones.length <= 1) return;
+    const nextZones = zones.filter((_, i) => i !== idx);
+    setZones(nextZones);
+    setActiveZoneIdx(Math.max(0, Math.min(activeZoneIdx, nextZones.length - 1)));
+    if (onSave) {
+      onSave({ geometry_type: "polygon", zones: nextZones, lines });
+    }
+  };
+
+  const safeZoneIdx = Math.min(activeZoneIdx, Math.max(0, zones.length - 1));
+  const activeZone = zones[safeZoneIdx] || { name: "active_zone", polygon: [] };
   const activeLine = lines[0] || { start: { x: 0.1, y: 0.5 }, end: { x: 0.9, y: 0.5 } };
 
   return (
     <div className={`flex flex-col gap-2 ${className}`}>
+      {/* Multi-Zone Pills Bar (shown in polygon mode) */}
+      {mode === "polygon" && (
+        <div className="flex flex-wrap items-center gap-1.5 px-1 text-[11px]">
+          {zones.map((z, idx) => (
+            <div key={`${z.name}-${idx}`} className="inline-flex items-center">
+              <button
+                type="button"
+                onClick={() => setActiveZoneIdx(idx)}
+                className={`px-2.5 py-1 rounded-lg font-medium border transition-colors ${
+                  idx === safeZoneIdx
+                    ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
+                    : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {z.name || `zone_${idx + 1}`}
+              </button>
+              {zones.length > 1 && idx === safeZoneIdx && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteZone(idx)}
+                  title="Delete this zone"
+                  className="ml-1 px-1.5 py-1 rounded-lg bg-zinc-900 hover:bg-red-500/20 border border-zinc-800 hover:border-red-500/40 text-zinc-500 hover:text-red-300 transition-colors"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={handleAddZone}
+            className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-200 font-medium transition-colors"
+          >
+            + Add Zone
+          </button>
+        </div>
+      )}
       {/* Top Visual Editor Toolbar */}
       <div className="flex items-center justify-between gap-2 px-1 text-xs">
         <div className="flex items-center gap-1.5">
