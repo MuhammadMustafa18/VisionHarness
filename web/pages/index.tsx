@@ -477,9 +477,9 @@ export default function VisionHarnessApp() {
     }
   };
 
-  const refreshProviderStatus = async () => {
+  const refreshProviderStatus = async (force = false) => {
     try {
-      const res = await apiFetch(`/api/providers`, { cache: "no-store" });
+      const res = await apiFetch(force ? `/api/providers?refresh=1` : `/api/providers`, { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
       setProviderInfo(data);
@@ -2871,7 +2871,10 @@ Capabilities:
                         }
                       >
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                          {msg.text}
+                          {(msg.text || "")
+                            .replace(/<think>[\s\S]*?<\/think>/gi, "")
+                            .replace(/^[\s\S]*?<\/think>\s*/i, "")
+                            .trim()}
                         </ReactMarkdown>
                       </div>
                       )}
@@ -2992,7 +2995,7 @@ Capabilities:
         providerFeedback={providerFeedback}
         onSaveProviderConfig={handleSaveProviderConfig}
         onAgyLogin={handleAgyLogin}
-        onRefreshProviderStatus={refreshProviderStatus}
+        onRefreshProviderStatus={() => refreshProviderStatus(true)}
         notifTgToken={notifTgToken}
         setNotifTgToken={setNotifTgToken}
         notifTgChat={notifTgChat}
