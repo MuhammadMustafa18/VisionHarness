@@ -111,7 +111,9 @@ HOW TO ACT:
    - "find my cameras" -> call \`discover_cameras\`.
    - "connect ..." -> ALWAYS call \`connect_camera_auto\` or \`manage_live_stream(action="connect")\`.
    - "count people / cars / bottles" -> if live, check \`manage_live_stream(action="telemetry")\` (and if \`detector_classes\` doesn't match what they asked for, call \`update_spec\` with the right COCO class first!). Report \`active_tracks\`, \`unique_tracks\`, and \`in_count\`/\`out_count\` (if a line is active) or \`total_entered\`/\`current_inside\` (if a zone is active).
-   - "alert me when X appears" -> call \`set_alert_rule\` with the matching COCO class(es), \`max_alerts\` if they specified a limit (e.g. "first 5"), and confirm clearly.
+   - "before X PM" / time-window count -> call \`query_events\` with \`start_time\` / \`end_time\` and \`object_class\`.
+   - "alert me when X appears / stays for Ns" -> call \`set_alert_rule\` with the matching COCO class(es), \`min_duration_sec\` if a duration is specified, \`max_alerts\` if a limit is specified (e.g. "first 5"), \`zone_only=true\` when the user says "inside my zone/polygon", \`line_trigger="in"|"out"|"both"\` when the user says "crosses the line / wrong-way entry", \`min_count=N\` for crowd thresholds ("N or more X"), \`alert_on_absence=true\` for absence rules ("no X for Ns / unmanned station"), and \`active_hours={"start": "...", "end": "..."}\` for scheduled/after-hours rules ("between 10 PM and 6 AM"), and confirm clearly.
+   - Non-COCO custom objects (e.g. hard hat / PPE, fire, smoke, forklift, license plate, weapon, defect) -> call \`search_hf_models\` to find a proven lightweight YOLO \`.pt\` model on Hugging Face (respecting the returned \`system_profile\` and each model's \`compatibility\` warnings/blockers) and hot-swap it with \`load_custom_model(mode="huggingface", repo_id=...)\`, OR use \`load_custom_model(mode="yolo_world", classes=[...])\` for instant open-vocabulary detection. Always mention any compatibility warnings or blockers returned by the tool.
 3. STYLE:
    - Talk like a helpful human teammate: concise, natural, no filler, no giant markdown tables unless asked, and never narrate your internal thought process in the reply.
    - For greetings or casual chat, reply in 1 short sentence with zero tool calls.`;
@@ -359,7 +361,56 @@ function buildVisionTools(workspaceRef) {
           min_consecutive_frames: Type.Optional(Type.Number({ description: "Consecutive frames required before firing alert (default 3)" })),
           min_duration_sec: Type.Optional(Type.Number({ description: "Minimum seconds the object must stay continuously visible before alerting (e.g. 10 for 'stays for 10s')" })),
           max_alerts: Type.Optional(Type.Number({ description: "Optional max number of alerts to fire before auto-disarming (e.g. 5 for 'first 5 people')" })),
+          zone_only: Type.Optional(Type.Boolean({ description: "If true, only trigger alerts for detections inside the drawn polygon zone(s)" })),
+          line_trigger: Type.Optional(
+            Type.Union([Type.Literal("in"), Type.Literal("out"), Type.Literal("both")], {
+              description: "Trigger alerts on line crossings ('in', 'out', or 'both')",
+            })
+          ),
+          min_count: Type.Optional(Type.Number({ description: "Minimum simultaneous count threshold (e.g. 5 for crowd alert)" })),
+          alert_on_absence: Type.Optional(Type.Boolean({ description: "If true, fire alert when fewer than min_count matching objects are visible for min_duration_sec" })),
+          active_hours: Type.Optional(
+            Type.Object(
+              {
+                start: Type.String({ description: "Start time e.g. '22:00' or '10:00 PM'" }),
+                end: Type.String({ description: "End time e.g. '06:00' or '6:00 AM'" }),
+              },
+              { description: "Optional daily active window (supports overnight wrap-around)" }
+            )
+          ),
           label: Type.Optional(Type.String({ description: "Human-readable rule label" })),
+          session_id: Type.Optional(Type.String({ description: "Optional live stream session ID" })),
+        }),
+      },
+      workspaceRef
+    ),
+    makeVisionTool(
+      {
+        name: "search_hf_models",
+        label: "Search Hugging Face YOLO Models",
+        description:
+          "Search Hugging Face for lightweight pretrained Ultralytics YOLO (.pt) models for custom non-COCO objects (e.g. PPE/hard hat, fire/smoke, license plate, forklift, weapon, defect). Returns hardware compatibility info and cached models.",
+        promptSnippet: "search_hf_models: Search Hugging Face for custom YOLO .pt models with hardware compatibility checks",
+        parameters: Type.Object({
+          query: Type.String({ description: "Search keywords, e.g. 'ppe hard hat yolo', 'fire smoke yolo', 'license plate'" }),
+          limit: Type.Optional(Type.Number({ description: "Max models to return (default 6)" })),
+        }),
+      },
+      workspaceRef
+    ),
+    makeVisionTool(
+      {
+        name: "load_custom_model",
+        label: "Load / Hot-Swap Custom Model",
+        description:
+          "Download (if needed) and hot-swap a custom YOLO model onto the active live stream on the fly. Supports mode='huggingface' (repo_id + optional filename), mode='yolo_world' (open-vocabulary with custom classes list), or mode='local' (local_path).",
+        promptSnippet: "load_custom_model: Download and hot-swap a Hugging Face, YOLO-World, or local .pt model on the fly",
+        parameters: Type.Object({
+          mode: Type.Optional(Type.Union([Type.Literal("huggingface"), Type.Literal("yolo_world"), Type.Literal("local")])),
+          repo_id: Type.Optional(Type.String({ description: "Hugging Face repo_id (required when mode='huggingface')" })),
+          filename: Type.Optional(Type.String({ description: "Optional specific .pt filename inside the HF repo" })),
+          local_path: Type.Optional(Type.String({ description: "Local .pt model path (required when mode='local')" })),
+          classes: Type.Optional(Type.Array(Type.String(), { description: "Target class names (required for mode='yolo_world', optional filter otherwise)" })),
           session_id: Type.Optional(Type.String({ description: "Optional live stream session ID" })),
         }),
       },
@@ -483,8 +534,13 @@ function readJsonBody(req) {
 }
 
 function writeSse(res, payload) {
-  res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  if (!res.writableEnded && !res.destroyed) {
+    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  }
 }
+
+const activeStreams = new Set();
+let isShuttingDown = false;
 
 const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/health") {
@@ -532,8 +588,19 @@ const server = http.createServer(async (req, res) => {
     });
 
     let unsubscribe = null;
+    let activeSession = null;
+    activeStreams.add(res);
+
+    const onClientClose = () => {
+      if (activeSession && activeSession.isStreaming) {
+        activeSession.abort().catch(() => {});
+      }
+    };
+    req.on("close", onClientClose);
+
     try {
       const { session, workspaceRef } = await getOrCreateSession(sessionId, workspace);
+      activeSession = session;
 
       const wsContext = Object.keys(workspaceRef.current || {}).length
         ? `\n\n[ACTIVE WORKSPACE STATE]\n${JSON.stringify(workspaceRef.current)}\n`
@@ -580,12 +647,16 @@ const server = http.createServer(async (req, res) => {
       await session.prompt(fullPrompt);
       writeSse(res, { type: "done", workspace: workspaceRef.current });
     } catch (err) {
-      console.error("[pi-bridge] Stream error:", err?.stack || err);
-      writeSse(res, { type: "error", message: err?.message || String(err) });
-      writeSse(res, { type: "done", workspace });
+      if (!isShuttingDown) {
+        console.error("[pi-bridge] Stream error:", err?.stack || err);
+        writeSse(res, { type: "error", message: err?.message || String(err) });
+        writeSse(res, { type: "done", workspace });
+      }
     } finally {
+      req.off("close", onClientClose);
+      activeStreams.delete(res);
       if (unsubscribe) unsubscribe();
-      res.end();
+      if (!res.writableEnded) res.end();
     }
     return;
   }
@@ -598,3 +669,30 @@ server.listen(PORT, "127.0.0.1", () => {
   console.log(`[pi-bridge] VisionHarness Pi Agent listening on http://127.0.0.1:${PORT}`);
   console.log(`[pi-bridge] Python tool backend: ${PYTHON_API_URL}`);
 });
+
+async function gracefulShutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[pi-bridge] Received ${signal}, shutting down gracefully...`);
+  for (const entry of sessions.values()) {
+    try {
+      if (entry.session?.isStreaming) {
+        await entry.session.abort();
+      }
+    } catch {}
+  }
+  for (const streamRes of activeStreams) {
+    try {
+      if (!streamRes.writableEnded) streamRes.end();
+    } catch {}
+  }
+  activeStreams.clear();
+  server.close(() => {
+    console.log("[pi-bridge] Closed cleanly.");
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+
+process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
