@@ -57,7 +57,8 @@ import {
   Loader2,
   AlertCircle,
   AlertTriangle,
-  ChevronDown
+  ChevronDown,
+  MessageSquare
 } from "lucide-react";
 
 interface WorkflowSession {
@@ -415,6 +416,7 @@ export default function VisionHarnessApp() {
   const [isTabSharing, setIsTabSharing] = useState(false);
   const [liveFeedNonce, setLiveFeedNonce] = useState(0);
   const [showNewChatModal, setShowNewChatModal] = useState(false);
+  const [showChatHistory, setShowChatHistory] = useState(false);
   const [showProviderModal, setShowProviderModal] = useState(false);
   const [activeProvider, setActiveProvider] = useState<"pi" | "antigravity" | "native">("pi");
   const [providerInfo, setProviderInfo] = useState<any>(null);
@@ -2703,43 +2705,81 @@ Capabilities:
               style={{ width: chatSidebarWidth }}
               className="flex flex-col bg-[#0c0c0f] shrink-0 h-full overflow-hidden select-text selection:bg-white/20 selection:text-white"
             >
-              <div className="h-12 border-b border-white/[0.07] px-3 flex items-center justify-between gap-2 bg-[#0c0c0f] shrink-0">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <select
-                    value={activeSessionId}
-                    onChange={e => {
-                      setActiveSessionId(e.target.value);
-                      setSelectedComponent(null);
-                    }}
-                    title="Switch chat session"
-                    style={{ colorScheme: "dark" }}
-                    className="bg-transparent hover:bg-white/[0.05] border border-transparent hover:border-white/[0.08] rounded-md px-2 py-1 text-[13px] font-medium text-zinc-200 outline-none truncate max-w-[190px] cursor-pointer transition-colors"
-                  >
-                    {sessions.map(s => (
-                      <option key={s.id} value={s.id} className="bg-[#111115] text-zinc-100">
-                        {s.name || s.id}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+              <div className="h-12 border-b border-white/[0.07] px-3.5 flex items-center justify-between gap-2 bg-[#0c0c0f] shrink-0">
+                <span className="text-[13px] font-medium text-zinc-200 truncate">
+                  {showChatHistory ? "Chats" : (activeSession?.name || "Live CCTV Stream")}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowChatHistory(v => !v)}
+                  title={showChatHistory ? "Back to current chat" : "Previous chats & new chat"}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors border shrink-0 ${
+                    showChatHistory
+                      ? "bg-white/[0.1] border-white/[0.16] text-white"
+                      : "bg-transparent hover:bg-white/[0.06] border-transparent text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <MessageSquare className="w-4 h-4" strokeWidth={1.6} />
+                </button>
+              </div>
+
+              {showChatHistory ? (
+                <div className="flex-1 overflow-y-auto p-3 space-y-2">
                   <button
+                    type="button"
                     onClick={() => {
+                      setShowChatHistory(false);
                       if (isLiveConnected || isTabSharing) {
                         setShowNewChatModal(true);
                       } else {
                         handleNewLiveChat();
                       }
                     }}
-                    title="New thread"
-                    className="h-7 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-300 flex items-center gap-1 transition-colors"
+                    className="w-full h-9 px-3 rounded-xl bg-[#0A84FF] hover:bg-[#007AFF] text-white text-[13px] font-medium flex items-center justify-center gap-2 transition-colors"
                   >
-                    <Plus className="w-3.5 h-3.5" strokeWidth={1.6} />
-                    <span>New</span>
+                    <Plus className="w-4 h-4" strokeWidth={2} />
+                    <span>New chat</span>
                   </button>
-                </div>
-              </div>
 
+                  <div className="pt-2 space-y-1">
+                    <div className="px-2 pb-1 text-[11px] font-medium text-zinc-500">
+                      Previous chats
+                    </div>
+                    {sessions.map(s => {
+                      const isActive = s.id === activeSessionId;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveSessionId(s.id);
+                            setSelectedComponent(null);
+                            setShowChatHistory(false);
+                          }}
+                          className={`w-full px-3 py-2.5 rounded-xl text-left flex items-center justify-between gap-2 transition-colors border ${
+                            isActive
+                              ? "bg-white/[0.08] border-white/[0.12] text-zinc-100"
+                              : "bg-transparent hover:bg-white/[0.04] border-transparent text-zinc-400 hover:text-zinc-200"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <MessageSquare className="w-3.5 h-3.5 shrink-0 text-zinc-500" strokeWidth={1.6} />
+                            <span className="text-[13px] font-medium truncate">
+                              {s.name || s.id}
+                            </span>
+                          </div>
+                          {typeof s.count === "number" && s.count > 0 && (
+                            <span className="text-[11px] font-mono tabular-nums text-zinc-500 shrink-0">
+                              {s.count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+              <>
               {/* Chat Messages Feed */}
               <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
                 {messages.length === 0 ? (
@@ -2959,6 +2999,8 @@ Capabilities:
                   </div>
                 </form>
               </div>
+              </>
+              )}
             </div>
 
           </div>
