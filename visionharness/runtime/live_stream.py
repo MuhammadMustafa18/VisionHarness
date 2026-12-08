@@ -349,6 +349,17 @@ class LiveCameraWorker:
         with self.lock:
             self.spec = new_spec
             self._setup_geometry()
+            if (
+                self.model is not None
+                and "world" in (self._loaded_model_name or "").lower()
+                and new_spec
+                and new_spec.detector
+                and new_spec.detector.classes
+            ):
+                try:
+                    self.model.set_classes(list(new_spec.detector.classes))
+                except Exception as exc:
+                    print(f"[LiveCameraWorker] YOLO-World set_classes error: {exc}")
 
     def _setup_geometry(self):
         """Builds spatial zones/lines with current frame dimensions."""
