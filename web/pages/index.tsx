@@ -355,6 +355,10 @@ export default function VisionHarnessApp() {
 
   // Unified Detection Alerts State
   const [detectionAlerts, setDetectionAlerts] = useState<any[]>([]);
+  const [unreadAlertCount, setUnreadAlertCount] = useState(0);
+  const [foregroundToastAlert, setForegroundToastAlert] = useState<any | null>(null);
+  const lastSeenAlertIdRef = useRef<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [alertCameraFilter, setAlertCameraFilter] = useState<string>("all");
   const [alertClassFilter, setAlertClassFilter] = useState<string>("all");
 
@@ -394,6 +398,22 @@ export default function VisionHarnessApp() {
         const data = await res.json();
         if (active && Array.isArray(data.alerts)) {
           setDetectionAlerts(data.alerts);
+          const newest = data.alerts[0];
+          if (newest && newest.id) {
+            if (lastSeenAlertIdRef.current === null) {
+              lastSeenAlertIdRef.current = newest.id;
+            } else if (newest.id !== lastSeenAlertIdRef.current) {
+              const prevIdx = data.alerts.findIndex((a: any) => a.id === lastSeenAlertIdRef.current);
+              const newCount = prevIdx === -1 ? 1 : Math.max(1, prevIdx);
+              lastSeenAlertIdRef.current = newest.id;
+              setUnreadAlertCount(c => c + newCount);
+              setForegroundToastAlert(newest);
+              if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+              toastTimerRef.current = window.setTimeout(() => {
+                setForegroundToastAlert(null);
+              }, 7000);
+            }
+          }
         }
       } catch {}
     };
@@ -1962,6 +1982,8 @@ Capabilities:
             <button
               onClick={() => {
                 setActiveTab("alerts");
+                setUnreadAlertCount(0);
+                setForegroundToastAlert(null);
                 setSelectedComponent(null);
               }}
               className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium transition-colors text-left border ${
@@ -1969,7 +1991,7 @@ Capabilities:
                   ? "bg-white/[0.07] border-white/[0.08] text-zinc-100"
                   : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]"
               }`}
-              title="Alerts & WhatsApp"
+              title="Alerts & Notifications"
             >
               <div className="relative shrink-0">
                 <Bell className="w-4 h-4 text-zinc-400" strokeWidth={1.6} />
@@ -1978,9 +2000,15 @@ Capabilities:
               {!sidebarCollapsed && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Alerts</span>
-                  <span className="text-[11px] font-mono tabular-nums text-zinc-500">
-                    {detectionAlerts.length > 0 ? detectionAlerts.length : waConnected ? "on" : "off"}
-                  </span>
+                  {unreadAlertCount > 0 ? (
+                    <span className="text-[10.5px] font-mono tabular-nums px-1.5 py-0.5 rounded-full bg-[#0A84FF] text-white leading-none">
+                      {unreadAlertCount}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-mono tabular-nums text-zinc-500">
+                      {detectionAlerts.length > 0 ? detectionAlerts.length : waConnected ? "on" : "off"}
+                    </span>
+                  )}
                 </div>
               )}
             </button>
@@ -3006,6 +3034,62 @@ Capabilities:
           </div>
         )}
       </main>
+
+      {/* Apple HIG Liquid Glass Foreground Notification Banner */}
+      {foregroundToastAlert && activeTab !== "alerts" && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-4 right-4 z-50 w-[340px] max-w-[calc(100vw-2rem)] rounded-2xl p-3 vh-liquid-glass flex items-start gap-3"
+        >
+          {foregroundToastAlert.screenshot_url ? (
+            <img
+              src={apiUrl(`${foregroundToastAlert.screenshot_url}`)}
+              alt={foregroundToastAlert.rule_label || "Alert"}
+              className="w-12 h-12 rounded-xl object-cover bg-black border border-white/[0.1] shrink-0"
+            />
+          ) : (
+            <div className="w-10 h-10 rounded-xl bg-[#0A84FF]/20 border border-[#0A84FF]/40 flex items-center justify-center shrink-0">
+              <Bell className="w-4 h-4 text-[#0A84FF]" strokeWidth={1.75} />
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-[13px] font-medium text-white truncate">
+                {foregroundToastAlert.rule_label || "Detection alert"}
+              </div>
+              <button
+                type="button"
+                onClick={() => setForegroundToastAlert(null)}
+                aria-label="Dismiss notification"
+                className="text-zinc-400 hover:text-white p-0.5 rounded-md transition-colors shrink-0"
+              >
+                <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </button>
+            </div>
+            <p className="text-[11.5px] text-zinc-300 mt-0.5 truncate">
+              {foregroundToastAlert.camera_label || foregroundToastAlert.session_id} · {foregroundToastAlert.count} detected
+            </p>
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("alerts");
+                  setUnreadAlertCount(0);
+                  setForegroundToastAlert(null);
+                  setSelectedComponent(null);
+                }}
+                className="h-6 px-2.5 rounded-full bg-[#0A84FF] hover:bg-[#007AFF] text-white text-[11px] font-medium transition-colors"
+              >
+                View alert
+              </button>
+              <span className="text-[10.5px] font-mono tabular-nums text-zinc-400">
+                {foregroundToastAlert.timestamp}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* t3code-style Two-Pane Settings Modal (Providers, Server & VPS, Notifications) */}
       <SettingsModal
