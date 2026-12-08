@@ -128,7 +128,7 @@ def save_workspace(session_id: str, body: Dict[str, Any]):
 
 @app.post("/api/sessions/{session_id}/reset")
 def reset_session(session_id: str):
-    """Reset Pi agent context for a session so it starts fresh."""
+    """Reset Pi bridge and native harness context for a session so it starts fresh."""
     import urllib.request
     try:
         req = urllib.request.Request(
@@ -140,42 +140,35 @@ def reset_session(session_id: str):
         urllib.request.urlopen(req, timeout=5).read()
     except Exception:
         pass
+    HARNESS.reset_session(session_id)
     return {"status": "reset", "session_id": session_id}
 
 
 @app.get("/api/status")
 def status():
-    """Return backend status and active auth mode."""
+    """Return backend status, active auth mode, and hardware compatibility profile."""
     auth = get_auth_status()
-    import torch
-    import psutil
-    cuda_avail = False
-    device_name = "CPU"
-    try:
-        cuda_avail = torch.cuda.is_available()
-        if cuda_avail:
-            device_name = torch.cuda.get_device_name(0)
-    except Exception:
-        pass
+    from visionharness.runtime.system_compat import get_system_profile
 
     return {
         "status": "ready",
         "version": "0.1.0",
         "auth": auth,
-        "hardware": {
-            "device": "cuda" if cuda_avail else "cpu",
-            "device_name": device_name,
-            "cpu_cores": psutil.cpu_count(logical=False),
-            "logical_cores": psutil.cpu_count(logical=True),
-            "typical_fps": 60.0 if cuda_avail else 12.0
-        }
+        "hardware": get_system_profile(),
     }
 
 
-from visionharness.agent.react_agent import stream_react_agent
 from visionharness.agent.tools import execute_vision_tool
+from visionharness.harness import NativeAgentHarness
 
 PI_BRIDGE_URL = os.getenv("PI_BRIDGE_URL", "http://127.0.0.1:8787")
+HARNESS = NativeAgentHarness()
+
+
+@app.get("/api/harness/status")
+def harness_status():
+    """Return NativeAgentHarness runtime diagnostics, active turns, and registered tools."""
+    return HARNESS.get_status()
 
 
 class ToolExecRequest(BaseModel):
@@ -231,6 +224,8 @@ def _stream_from_pi_bridge(session_id: str, prompt: str, workspace: Dict[str, An
     )
     with urllib.request.urlopen(req, timeout=300) as resp:
         for raw_line in resp:
+            if SHUTDOWN_EVENT.is_set():
+                break
             line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
             if line.startswith("data: "):
                 yield f"{line}\n\n"
@@ -238,7 +233,7 @@ def _stream_from_pi_bridge(session_id: str, prompt: str, workspace: Dict[str, An
 
 @app.post("/api/agent")
 async def react_agent_endpoint(req: AgentChatRequest):
-    """Autonomous agent streaming loop (Pi agent harness with legacy fallback)."""
+    """Autonomous agent streaming loop (Pi agent bridge primary, NativeAgentHarness fallback)."""
     workspace = req.workspace or {}
     workspace.setdefault("session_id", req.session_id)
 
@@ -248,6 +243,8 @@ async def react_agent_endpoint(req: AgentChatRequest):
         if use_pi:
             try:
                 for sse_chunk in _stream_from_pi_bridge(req.session_id, req.prompt, workspace):
+                    if SHUTDOWN_EVENT.is_set():
+                        break
                     yield sse_chunk
                 return
             except Exception as e:
@@ -255,14 +252,15 @@ async def react_agent_endpoint(req: AgentChatRequest):
                     yield f"data: {json.dumps({'type': 'error', 'message': f'Pi bridge unreachable ({PI_BRIDGE_URL}): {e}'})}\n\n"
                     yield f"data: {json.dumps({'type': 'done', 'workspace': workspace})}\n\n"
                     return
-                print(f"[Pi Bridge Fallback] {e} — falling back to legacy react_agent")
+                print(f"[Pi Bridge Fallback] {e} — falling back to NativeAgentHarness")
 
-        for chunk in stream_react_agent(
+        for chunk in HARNESS.stream_turn(
             session_id=req.session_id,
             user_prompt=req.prompt,
             workspace=workspace,
-            max_iterations=6
         ):
+            if SHUTDOWN_EVENT.is_set():
+                break
             yield f"data: {json.dumps(chunk)}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
@@ -611,8 +609,12 @@ async def push_live_frame(session_id: str, request: Request):
 
 @app.on_event("shutdown")
 def _shutdown_live_streams():
-    """Signal MJPEG generators to exit and stop all live camera workers cleanly."""
+    """Signal SSE/MJPEG generators to exit, abort active agent turns, and stop all live camera workers cleanly."""
     SHUTDOWN_EVENT.set()
+    try:
+        HARNESS.abort_all()
+    except Exception:
+        pass
     for sid in list(LiveStreamRegistry._workers.keys()):
         LiveStreamRegistry.stop(sid)
 
@@ -635,6 +637,13 @@ def _resume_saved_live_streams():
                     label=rule.get("label", ""),
                     min_confidence=rule.get("min_confidence", 0.55),
                     min_consecutive_frames=rule.get("min_consecutive_frames", 3),
+                    min_duration_sec=rule.get("min_duration_sec", 0.0),
+                    max_alerts=rule.get("max_alerts"),
+                    zone_only=bool(rule.get("zone_only", False)),
+                    line_trigger=rule.get("line_trigger"),
+                    min_count=int(rule.get("min_count") or 1),
+                    alert_on_absence=bool(rule.get("alert_on_absence", False)),
+                    active_hours=rule.get("active_hours"),
                 )
             worker.start()
         except Exception as e:
