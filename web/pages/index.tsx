@@ -3,6 +3,7 @@ import Head from "next/head";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import GeometryEditor from "@/components/GeometryEditor";
+import { apiFetch, apiUrl, DEFAULT_API_BASE, getServerConfig, saveServerConfig } from "@/lib/api";
 import {
   Plus,
   Play,
@@ -209,14 +210,13 @@ interface Message {
   };
 }
 
-const API_BASE = "http://localhost:8000";
 
 // The desktop build starts its Python backend alongside the window, so the
 // first requests can arrive before it is listening. Retry instead of giving up.
 async function waitForBackend(attempts = 30, delayMs = 1000): Promise<boolean> {
   for (let i = 0; i < attempts; i++) {
     try {
-      const res = await fetch(`${API_BASE}/api/status`, { cache: "no-store" });
+      const res = await apiFetch(`/api/status`, { cache: "no-store" });
       if (res.ok) return true;
     } catch {
       // backend not up yet
@@ -298,7 +298,7 @@ export default function VisionHarnessApp() {
   useEffect(() => {
     const onUnload = () => {
       if (tabShareRef.current.stream) {
-        navigator.sendBeacon(`http://localhost:8000/api/live/${activeSessionId}/stop`);
+        navigator.sendBeacon(apiUrl(`/api/live/${activeSessionId}/stop`));
       }
     };
     window.addEventListener("beforeunload", onUnload);
@@ -308,7 +308,7 @@ export default function VisionHarnessApp() {
   // Auto-sync live stream preview if backend already has an active worker for this session
   useEffect(() => {
     let active = true;
-    fetch(`http://localhost:8000/api/live/${activeSessionId}/telemetry`)
+    apiFetch(`/api/live/${activeSessionId}/telemetry`)
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
         if (active && data && data.status !== "offline") {
@@ -325,7 +325,7 @@ export default function VisionHarnessApp() {
     let active = true;
     const fetchAlerts = async () => {
       try {
-        const res = await fetch("http://localhost:8000/api/alerts?limit=100");
+        const res = await apiFetch("/api/alerts?limit=100");
         if (!res.ok) return;
         const data = await res.json();
         if (active && Array.isArray(data.alerts)) {
@@ -361,10 +361,62 @@ export default function VisionHarnessApp() {
   const [cfgGeminiKey, setCfgGeminiKey] = useState("");
   const [providerSaving, setProviderSaving] = useState(false);
   const [providerFeedback, setProviderFeedback] = useState<string | null>(null);
+  const [serverMode, setServerMode] = useState<"local" | "remote">("local");
+  const [serverUrlInput, setServerUrlInput] = useState(DEFAULT_API_BASE);
+  const [serverTokenInput, setServerTokenInput] = useState("");
+  const [serverTesting, setServerTesting] = useState(false);
+  const [serverFeedback, setServerFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    const cfg = getServerConfig();
+    setServerMode(cfg.isRemote ? "remote" : "local");
+    setServerUrlInput(cfg.url);
+    setServerTokenInput(cfg.token);
+  }, []);
+
+  const handleApplyServerConfig = async (mode: "local" | "remote") => {
+    const targetUrl = mode === "local" ? DEFAULT_API_BASE : serverUrlInput.trim();
+    const targetToken = mode === "local" ? "" : serverTokenInput.trim();
+    if (mode === "remote" && !targetUrl) {
+      setServerFeedback("Enter your VPS URL (e.g. http://100.x.y.z:8000 or https://cctv.yourdomain.com).");
+      return;
+    }
+    setServerTesting(true);
+    setServerFeedback(null);
+    const saved = saveServerConfig(targetUrl, targetToken);
+    setServerMode(saved.isRemote ? "remote" : "local");
+    setServerUrlInput(saved.url);
+    try {
+      const statusRes = await apiFetch("/api/status", { cache: "no-store" });
+      if (!statusRes.ok) {
+        setServerFeedback(`Server responded ${statusRes.status}. Check URL or network.`);
+        return;
+      }
+      const statusData = await statusRes.json();
+      if (statusData.auth_required && !saved.token) {
+        setServerFeedback("Connected, but this VPS requires VISIONHARNESS_API_TOKEN. Enter your token and retry.");
+        return;
+      }
+      // Verify auth with /api/providers
+      const provRes = await apiFetch("/api/providers", { cache: "no-store" });
+      if (provRes.status === 401) {
+        setServerFeedback("Unauthorized (401): token does not match VISIONHARNESS_API_TOKEN on the VPS.");
+        return;
+      }
+      const dev = statusData?.hardware?.device_name || "ready";
+      setServerFeedback(`Connected to ${saved.url} (${dev}). Reloading workspace...`);
+      await refreshProviderStatus();
+      setTimeout(() => window.location.reload(), 650);
+    } catch (e: any) {
+      setServerFeedback(`Could not reach ${saved.url}: ${e?.message || e}`);
+    } finally {
+      setServerTesting(false);
+    }
+  };
 
   const refreshProviderStatus = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/providers`, { cache: "no-store" });
+      const res = await apiFetch(`/api/providers`, { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
       setProviderInfo(data);
@@ -388,7 +440,7 @@ export default function VisionHarnessApp() {
     setProviderSaving(true);
     setProviderFeedback(null);
     try {
-      const res = await fetch(`${API_BASE}/api/providers/config`, {
+      const res = await apiFetch(`/api/providers/config`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -419,7 +471,7 @@ export default function VisionHarnessApp() {
   const handleAgyLogin = async () => {
     setProviderFeedback(null);
     try {
-      const res = await fetch(`${API_BASE}/api/providers/antigravity/login`, { method: "POST" });
+      const res = await apiFetch(`/api/providers/antigravity/login`, { method: "POST" });
       const data = await res.json();
       if (!res.ok) {
         setProviderFeedback(data.detail || data.error || "Could not launch agy login.");
@@ -448,7 +500,7 @@ export default function VisionHarnessApp() {
     tabShareRef.current.video = null;
     setIsTabSharing(false);
     try {
-      await fetch(`http://localhost:8000/api/live/${activeSessionId}/stop`, { method: "POST" });
+      await apiFetch(`/api/live/${activeSessionId}/stop`, { method: "POST" });
     } catch {}
     setIsLiveConnected(false);
   };
@@ -493,7 +545,7 @@ export default function VisionHarnessApp() {
                   const ctl = new AbortController();
                   const tId = window.setTimeout(() => ctl.abort(), 2500);
                   try {
-                    const r = await fetch(`http://localhost:8000/api/live/${activeSessionId}/push-frame`, {
+                    const r = await apiFetch(`/api/live/${activeSessionId}/push-frame`, {
                       method: "POST",
                       headers: { "Content-Type": "image/jpeg" },
                       body: blob,
@@ -562,7 +614,7 @@ export default function VisionHarnessApp() {
   const [activeEditorMessageId, setActiveEditorMessageId] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/components`)
+    apiFetch(`/api/components`)
       .then(res => res.json())
       .then(data => { if (Array.isArray(data)) setComponents(data); })
       .catch(() => {});
@@ -605,7 +657,7 @@ export default function VisionHarnessApp() {
   }, []);
 
   useEffect(() => {
-    fetch("http://localhost:8000/api/status")
+    apiFetch("/api/status")
       .then(res => res.json())
       .then(data => {
         if (data.hardware) setSystemHardware(data.hardware);
@@ -678,7 +730,7 @@ Capabilities:
     (async () => {
       await waitForBackend();
       if (cancelled) return;
-      fetch(`${API_BASE}/api/sessions`)
+      apiFetch(`/api/sessions`)
         .then(res => res.json())
         .then(data => {
           if (!cancelled && data && data.length > 0) {
@@ -706,8 +758,8 @@ Capabilities:
 
     // Load messages AND the saved workspace state in parallel
     Promise.all([
-      fetch(`http://localhost:8000/api/sessions/${activeSessionId}/messages`).then(r => r.json()).catch(() => []),
-      fetch(`http://localhost:8000/api/sessions/${activeSessionId}/workspace`).then(r => r.json()).catch(() => null)
+      apiFetch(`/api/sessions/${activeSessionId}/messages`).then(r => r.json()).catch(() => []),
+      apiFetch(`/api/sessions/${activeSessionId}/workspace`).then(r => r.json()).catch(() => null)
     ]).then(([msgs, savedWorkspace]) => {
       if (msgs && msgs.length > 0) {
         const normalized = msgs.map((m: any) => ({
@@ -767,7 +819,7 @@ Capabilities:
     if (!activeSessionId || Object.keys(workspaceState).length === 0) return;
     if (workspaceSaveTimerRef.current) clearTimeout(workspaceSaveTimerRef.current);
     workspaceSaveTimerRef.current = setTimeout(() => {
-      fetch(`http://localhost:8000/api/sessions/${activeSessionId}/workspace`, {
+      apiFetch(`/api/sessions/${activeSessionId}/workspace`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(workspaceState)
@@ -784,7 +836,7 @@ Capabilities:
 
     setIsLiveConnecting(true);
     try {
-      const res = await fetch("http://localhost:8000/api/live/connect", {
+      const res = await apiFetch("/api/live/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -806,14 +858,14 @@ Capabilities:
       setIsLiveConnected(true);
       setShowLiveConnectModal(false);
       if (data.snapshot_url) {
-        setLiveSnapshotUrl(`http://localhost:8000${data.snapshot_url}`);
+        setLiveSnapshotUrl(apiUrl(`${data.snapshot_url}`));
       }
 
       // Update workspace state with the snapshot frame and grounded geometry
       setWorkspaceState(prev => ({
         ...prev,
         video_path: data.snapshot_path,
-        video_url: data.snapshot_url ? `http://localhost:8000${data.snapshot_url}` : undefined,
+        video_url: data.snapshot_url ? apiUrl(`${data.snapshot_url}`) : undefined,
         spec: {
           ...(prev.spec || {}),
           geometry_type: data.grounding?.geometry_type || "polygon",
@@ -906,7 +958,7 @@ Capabilities:
 
     const interval = setInterval(async () => {
       try {
-        const res = await fetch(`http://localhost:8000/api/live/${activeSessionId}/telemetry`);
+        const res = await apiFetch(`/api/live/${activeSessionId}/telemetry`);
         if (res.ok) {
           const t = await res.json();
           if (t.is_running) {
@@ -956,7 +1008,7 @@ Capabilities:
       }
     ]);
 
-    fetch("http://localhost:8000/api/sessions", {
+    apiFetch("/api/sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(newSession)
@@ -985,7 +1037,7 @@ Capabilities:
     setMessages([]);
 
     // Save to disk session store
-    fetch("http://localhost:8000/api/sessions", {
+    apiFetch("/api/sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(newSession)
@@ -1025,14 +1077,14 @@ Capabilities:
       try {
         const uploadForm = new FormData();
         uploadForm.append("video", stagedFile);
-        const upRes = await fetch("http://localhost:8000/api/upload", {
+        const upRes = await apiFetch("/api/upload", {
           method: "POST",
           body: uploadForm
         });
         if (upRes.ok) {
           const upData = await upRes.json();
           activeVideoPath = upData.video_path;
-          activeVideoUrl = `http://localhost:8000${upData.video_url}`;
+          activeVideoUrl = apiUrl(`${upData.video_url}`);
           activeVideoName = upData.video_name;
           uploadedThisTurn = true;
           setWorkspaceState(prev => ({
@@ -1063,7 +1115,7 @@ Capabilities:
     };
 
     setMessages(prev => [...prev, userMsg]);
-    fetch(`http://localhost:8000/api/sessions/${activeSessionId}/messages`, {
+    apiFetch(`/api/sessions/${activeSessionId}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(userMsg)
@@ -1102,7 +1154,7 @@ Capabilities:
     try {
       const agentCtl = new AbortController();
       agentAbortRef.current = agentCtl;
-      const response = await fetch("http://localhost:8000/api/agent", {
+      const response = await apiFetch("/api/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1231,7 +1283,7 @@ Capabilities:
 
               if (chunk.output && chunk.output.processed_frames) {
                 toolStats = chunk.output;
-                toolVideoUrl = chunk.output.video_url ? `http://localhost:8000${chunk.output.video_url}` : null;
+                toolVideoUrl = chunk.output.video_url ? apiUrl(`${chunk.output.video_url}`) : null;
                 setWorkspaceState(prev => ({
                   ...prev,
                   last_stats: chunk.output,
@@ -1287,7 +1339,7 @@ Capabilities:
           const openEditorOutput = activeToolCalls.find(tc => tc.name === "open_geometry_editor" && tc.status === "completed")?.output;
 
           const editorVideoUrl = openEditorOutput?.video_url
-            ? (openEditorOutput.video_url.startsWith("http") ? openEditorOutput.video_url : `http://localhost:8000${openEditorOutput.video_url}`)
+            ? (openEditorOutput.video_url.startsWith("http") ? openEditorOutput.video_url : apiUrl(`${openEditorOutput.video_url}`))
             : (activeVideoUrl || undefined);
 
           const finalized: Message = {
@@ -1310,14 +1362,14 @@ Capabilities:
             })(),
             toolCalls: activeToolCalls,
             stats: m.stats || (currentWorkspace.last_stats ? currentWorkspace.last_stats : undefined),
-            videoUrl: m.videoUrl || (currentWorkspace.last_stats?.video_url ? `http://localhost:8000${currentWorkspace.last_stats.video_url}` : undefined),
+            videoUrl: m.videoUrl || (currentWorkspace.last_stats?.video_url ? apiUrl(`${currentWorkspace.last_stats.video_url}`) : undefined),
             uploadedVideoUrl: (parsedSpec || isEditorToolActive) ? editorVideoUrl : undefined,
             uploadedVideoName: (parsedSpec || isEditorToolActive) ? (openEditorOutput?.video_name || activeVideoName) : undefined,
             uploadedVideoPath: openEditorOutput?.video_path || activeVideoPath,
             uploadDone: !!(openEditorOutput?.video_path || activeVideoPath)
           };
 
-          fetch(`http://localhost:8000/api/sessions/${activeSessionId}/messages`, {
+          apiFetch(`/api/sessions/${activeSessionId}/messages`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(finalized)
@@ -1406,7 +1458,7 @@ Capabilities:
     try {
       const groundCtl = new AbortController();
       groundAbortRef.current = groundCtl;
-      const response = await fetch("http://localhost:8000/api/ground", {
+      const response = await apiFetch("/api/ground", {
         method: "POST",
         body: formData,
         signal: groundCtl.signal
@@ -1523,7 +1575,7 @@ Capabilities:
 
           const { activeVideoFile, ...persistableMessage } = finalized;
 
-          fetch(`http://localhost:8000/api/sessions/${activeSessionId}/messages`, {
+          apiFetch(`/api/sessions/${activeSessionId}/messages`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(persistableMessage)
@@ -1617,7 +1669,7 @@ Capabilities:
     const progressPollId = setInterval(async () => {
       try {
         const wfId = spec.id || "wf_store_people_counter";
-        const res = await fetch(`http://localhost:8000/api/run/progress/${wfId}`);
+        const res = await apiFetch(`/api/run/progress/${wfId}`);
         if (res.ok) {
           const pData = await res.json();
           if (pData && pData.status === "running") {
@@ -1631,7 +1683,9 @@ Capabilities:
       const stats = await new Promise<any>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         runXhrRef.current = xhr;
-        xhr.open("POST", "http://localhost:8000/api/run");
+        xhr.open("POST", apiUrl("/api/run", false));
+        const _tok = getServerConfig().token;
+        if (_tok) xhr.setRequestHeader("Authorization", `Bearer ${_tok}`);
 
         xhr.upload.onprogress = (event) => {
           if (event.lengthComputable) {
@@ -1704,12 +1758,12 @@ Capabilities:
           }
         ],
         stats: stats,
-        videoUrl: `http://localhost:8000${stats.video_url}`,
+        videoUrl: apiUrl(`${stats.video_url}`),
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
 
       setMessages(prev => [...prev, resultMsg]);
-      fetch(`http://localhost:8000/api/sessions/${activeSessionId}/messages`, {
+      apiFetch(`/api/sessions/${activeSessionId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(resultMsg)
@@ -1750,11 +1804,11 @@ Capabilities:
             }
           ],
           stats: { processed_frames: 30, processed_fps: 3.1, in_count: 2, out_count: 1 },
-          videoUrl: "http://localhost:8000/output/test_run.mp4",
+          videoUrl: apiUrl("/output/test_run.mp4"),
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         };
         setMessages(prev => [...prev, fallbackMsg]);
-        fetch(`http://localhost:8000/api/sessions/${activeSessionId}/messages`, {
+        apiFetch(`/api/sessions/${activeSessionId}/messages`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(fallbackMsg)
@@ -1849,19 +1903,31 @@ Capabilities:
           <button
             onClick={() => {
               setProviderFeedback(null);
+              setServerFeedback(null);
+              const cfg = getServerConfig();
+              setServerMode(cfg.isRemote ? "remote" : "local");
+              setServerUrlInput(cfg.url);
+              setServerTokenInput(cfg.token);
               refreshProviderStatus();
               setShowProviderModal(true);
             }}
             className="w-full flex items-center gap-3.5 px-3 py-2 rounded-xl text-sm font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors text-left"
-            title="Agent Provider & Auth (BYO Subscription / API Key)"
+            title="Server (Local / 24/7 VPS) & Agent Provider"
           >
             <Settings className="w-4 h-4 shrink-0 text-zinc-400" />
             {!sidebarCollapsed && (
-              <div className="flex items-center justify-between flex-1 min-w-0">
-                <span className="truncate">Provider</span>
-                <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-zinc-800/80 text-zinc-300">
-                  {activeProvider === "antigravity" ? "AGY" : activeProvider === "native" ? "Native" : "Pi"}
-                </span>
+              <div className="flex items-center justify-between flex-1 min-w-0 gap-1">
+                <span className="truncate">Settings</span>
+                <div className="flex items-center gap-1 shrink-0">
+                  {serverMode === "remote" && (
+                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">
+                      VPS
+                    </span>
+                  )}
+                  <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-zinc-800/80 text-zinc-300">
+                    {activeProvider === "antigravity" ? "AGY" : activeProvider === "native" ? "Native" : "Pi"}
+                  </span>
+                </div>
               </div>
             )}
           </button>
@@ -1871,7 +1937,7 @@ Capabilities:
               if (confirm("Clear local chat history and reset agent memory?")) {
                 setMessages([]);
                 try {
-                  await fetch(`http://localhost:8000/api/sessions/${activeSessionId}/reset`, { method: "POST" });
+                  await apiFetch(`/api/sessions/${activeSessionId}/reset`, { method: "POST" });
                 } catch {}
               }
             }}
@@ -1978,7 +2044,7 @@ Capabilities:
                     {detectionAlerts.length > 0 && (
                       <button
                         onClick={async () => {
-                          await fetch("http://localhost:8000/api/alerts", { method: "DELETE" });
+                          await apiFetch("/api/alerts", { method: "DELETE" });
                           setDetectionAlerts([]);
                         }}
                         className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-400 hover:text-white transition-colors"
@@ -2007,9 +2073,9 @@ Capabilities:
                       {filtered.map(a => (
                         <div key={a.id} className="rounded-2xl border border-zinc-800 bg-[#121316] overflow-hidden shadow-lg">
                           {a.screenshot_url && (
-                            <a href={`http://localhost:8000${a.screenshot_url}`} target="_blank" rel="noreferrer">
+                            <a href={apiUrl(`${a.screenshot_url}`)} target="_blank" rel="noreferrer">
                               <img
-                                src={`http://localhost:8000${a.screenshot_url}`}
+                                src={apiUrl(`${a.screenshot_url}`)}
                                 alt={a.rule_label}
                                 className="w-full h-44 object-cover bg-black"
                               />
@@ -2334,7 +2400,7 @@ Capabilities:
                       <div className="w-full max-w-4xl">
                         <GeometryEditor
                           fullWidth
-                          videoUrl={`http://localhost:8000/api/live/${activeSessionId}/feed`}
+                          videoUrl={apiUrl(`/api/live/${activeSessionId}/feed`)}
                           initialZones={workspaceState.spec?.zones || []}
                           initialLines={workspaceState.spec?.lines || []}
                           onSave={async (geom) => {
@@ -2351,7 +2417,7 @@ Capabilities:
                               spec: { ...(prev.spec || {}), ...updatedSpec, geometry_type: geom.geometry_type },
                             }));
                             try {
-                              await fetch(`http://localhost:8000/api/live/${activeSessionId}/update-spec`, {
+                              await apiFetch(`/api/live/${activeSessionId}/update-spec`, {
                                 method: "POST",
                                 headers: { "Content-Type": "application/json" },
                                 body: JSON.stringify(updatedSpec),
@@ -2365,7 +2431,7 @@ Capabilities:
                     ) : (
                     <div className="relative w-full max-w-4xl max-h-[78vh] aspect-[16/9] rounded-2xl overflow-hidden bg-black border border-zinc-800 shadow-2xl flex items-center justify-center">
                       <img
-                        src={`http://localhost:8000/api/live/${activeSessionId}/feed?t=${liveFeedNonce}`}
+                        src={apiUrl(`/api/live/${activeSessionId}/feed?t=${liveFeedNonce}`)}
                         alt="Live Stream Feed"
                         onError={() => {
                           if (isLiveConnected) {
@@ -2721,7 +2787,92 @@ Capabilities:
               </button>
             </div>
 
-            <div className="p-4 space-y-3 max-h-[75vh] overflow-y-auto">
+            <div className="p-4 space-y-4 max-h-[75vh] overflow-y-auto">
+              {/* Server Target: Local PC vs 24/7 Remote VPS */}
+              <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-white">Server Connection</div>
+                    <div className="text-[11px] text-zinc-500">
+                      Run locally or connect to a 24/7 VPS (Oracle / Tailscale / Cloudflare) so streams keep running when your laptop is off.
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setServerMode("local")}
+                    className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                      serverMode === "local"
+                        ? "bg-zinc-900 border-emerald-500/60 text-white"
+                        : "bg-black border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    Local PC (localhost)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setServerMode("remote")}
+                    className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                      serverMode === "remote"
+                        ? "bg-zinc-900 border-emerald-500/60 text-white"
+                        : "bg-black border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    Remote VPS (24/7 Cloud)
+                  </button>
+                </div>
+
+                {serverMode === "remote" && (
+                  <div className="space-y-2 pt-1">
+                    <div>
+                      <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
+                        VPS Backend URL (Tailscale IP or HTTPS Tunnel)
+                      </label>
+                      <input
+                        type="text"
+                        value={serverUrlInput}
+                        onChange={e => setServerUrlInput(e.target.value)}
+                        placeholder="http://100.64.0.12:8000 or https://cctv.yourdomain.com"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono uppercase text-zinc-500 mb-1">
+                        Access Token (VISIONHARNESS_API_TOKEN)
+                      </label>
+                      <input
+                        type="password"
+                        value={serverTokenInput}
+                        onChange={e => setServerTokenInput(e.target.value)}
+                        placeholder="Optional Bearer token configured on your VPS"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-xs text-zinc-200 font-mono focus:outline-none focus:border-zinc-600"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-[10px] font-mono text-zinc-500 truncate">
+                    Active: {getServerConfig().url}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={serverTesting}
+                    onClick={() => handleApplyServerConfig(serverMode)}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-medium text-white disabled:opacity-50 transition-colors shrink-0"
+                  >
+                    {serverTesting ? "Testing..." : serverMode === "remote" ? "Test & Connect VPS" : "Switch to Local"}
+                  </button>
+                </div>
+
+                {serverFeedback && (
+                  <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-black border border-zinc-800 text-zinc-300">
+                    {serverFeedback}
+                  </div>
+                )}
+              </div>
+
               {/* Provider Cards */}
               <div className="grid grid-cols-1 gap-2">
                 {/* Antigravity ACP (BYO Subscription) */}
