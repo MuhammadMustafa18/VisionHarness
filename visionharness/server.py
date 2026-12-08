@@ -281,17 +281,18 @@ def _upsert_env_keys(updates: Dict[str, str]) -> str:
 
 
 @app.get("/api/providers")
-def get_providers_status():
+def get_providers_status(refresh: bool = False):
     """Return available agent providers, active provider, agy ACP detection, and BYOK status."""
     import urllib.request
 
     active_provider = os.getenv("VISIONHARNESS_PROVIDER", "pi").strip().lower()
-    agy_info: Dict[str, Any] = {"installed": False, "binary": None, "version": None}
+    agy_info: Dict[str, Any] = {"installed": False, "authenticated": False, "binary": None, "version": None}
     bridge_online = False
 
     try:
-        req = urllib.request.Request(f"{PI_BRIDGE_URL.rstrip('/')}/providers/status", method="GET")
-        with urllib.request.urlopen(req, timeout=3) as resp:
+        qs = "?refresh=1" if refresh else ""
+        req = urllib.request.Request(f"{PI_BRIDGE_URL.rstrip('/')}/providers/status{qs}", method="GET")
+        with urllib.request.urlopen(req, timeout=8) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
             bridge_online = True
             if isinstance(data.get("antigravity"), dict):

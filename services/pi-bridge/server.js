@@ -583,12 +583,13 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === "GET" && req.url === "/providers/status") {
+  if (req.method === "GET" && (req.url === "/providers/status" || req.url?.startsWith("/providers/status?"))) {
+    const force = Boolean(req.url?.includes("refresh=1"));
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(
       JSON.stringify({
         active_provider: (process.env.VISIONHARNESS_PROVIDER || "pi").toLowerCase(),
-        antigravity: detectAgyStatus(),
+        antigravity: detectAgyStatus(force),
         pi: {
           configured: Boolean(
             (process.env.ANTHROPIC_BASE_URL && (process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_API_KEY)) ||

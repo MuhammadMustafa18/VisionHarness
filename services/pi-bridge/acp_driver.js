@@ -45,19 +45,61 @@ export function findAgyBinary() {
   return null;
 }
 
-export function detectAgyStatus() {
+let _agyStatusCache = { at: 0, value: null };
+
+export function clearAgyStatusCache() {
+  _agyStatusCache = { at: 0, value: null };
+}
+
+export function detectAgyStatus(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && _agyStatusCache.value && now - _agyStatusCache.at < 15000) {
+    return _agyStatusCache.value;
+  }
+
   const bin = findAgyBinary();
   if (!bin) {
-    return { installed: false, binary: null, version: null };
+    const res = {
+      installed: false,
+      authenticated: false,
+      binary: null,
+      version: null,
+      auth_message: "Antigravity CLI (agy) not found on PATH.",
+    };
+    _agyStatusCache = { at: now, value: res };
+    return res;
   }
+
   let version = null;
   try {
     version = execFileSync(bin, ["--version"], { encoding: "utf8", timeout: 4000 }).trim();
   } catch {}
-  return { installed: true, binary: bin, version };
+
+  let authenticated = false;
+  let auth_message = "Sign in required.";
+  try {
+    const out = execFileSync(bin, ["models"], {
+      encoding: "utf8",
+      timeout: 6000,
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+    authenticated = true;
+    const lines = out.split(/\r?\n/).filter((l) => l.trim());
+    auth_message = lines.length > 0 ? `Authenticated · ${lines.length} models available` : "Authenticated · Google account (ACP)";
+  } catch (err) {
+    const stderr = String(err?.stderr || err?.stdout || err?.message || "").trim();
+    const firstLine = stderr.split(/\r?\n/).find((l) => l.trim()) || "Not signed in";
+    authenticated = false;
+    auth_message = firstLine.replace(/^Error:\s*/i, "").slice(0, 200);
+  }
+
+  const res = { installed: true, authenticated, binary: bin, version, auth_message };
+  _agyStatusCache = { at: now, value: res };
+  return res;
 }
 
 export function triggerAgyLogin() {
+  clearAgyStatusCache();
   const bin = findAgyBinary();
   if (!bin) {
     throw new Error("Antigravity CLI (agy) not found on this machine.");
