@@ -15,6 +15,11 @@ import sys
 
 
 def main() -> None:
+    if "--mcp" in sys.argv:
+        from visionharness.mcp_server import main as mcp_main
+        mcp_main()
+        return
+
     data_dir = os.getenv("VISIONHARNESS_DATA_DIR") or os.path.join(
         os.path.expanduser("~"), ".visionharness"
     )
