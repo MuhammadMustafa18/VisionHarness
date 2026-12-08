@@ -46,6 +46,12 @@ def add_alert(
     rule_label: str = "",
     screenshot_url: Optional[str] = None,
     screenshot_path: Optional[str] = None,
+    clip_url: Optional[str] = None,
+    clip_path: Optional[str] = None,
+    zone_name: Optional[str] = None,
+    rule_id: Optional[str] = None,
+    vlm_reason: Optional[str] = None,
+    track_ids: Optional[List[int]] = None,
 ) -> Dict[str, Any]:
     """Record a new detection alert event and persist to disk."""
     event = {
@@ -54,17 +60,37 @@ def add_alert(
         "epoch": time.time(),
         "session_id": session_id,
         "camera_label": camera_label,
+        "rule_id": rule_id,
         "rule_label": rule_label or f"Detected {', '.join(detected_classes)}",
         "detected_classes": detected_classes,
         "count": count,
+        "zone_name": zone_name,
+        "track_ids": track_ids or [],
+        "vlm_reason": vlm_reason,
         "screenshot_url": screenshot_url,
         "screenshot_path": screenshot_path,
+        "clip_url": clip_url,
+        "clip_path": clip_path,
     }
     with _lock:
         alerts = _read_all()
         alerts.append(event)
         _write_all(alerts)
     return event
+
+
+def update_alert(alert_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Patch fields on an existing persisted alert (e.g. attach clip_url once MP4 encoding finishes)."""
+    if not alert_id or not patch:
+        return None
+    with _lock:
+        alerts = _read_all()
+        for a in reversed(alerts):
+            if a.get("id") == alert_id:
+                a.update(patch)
+                _write_all(alerts)
+                return a
+    return None
 
 
 def list_alerts(
