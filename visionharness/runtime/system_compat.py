@@ -7,7 +7,8 @@ import re
 import shutil
 from typing import Any, Dict, List, Optional
 
-MODELS_CACHE_DIR = os.getenv("VISIONHARNESS_MODELS_CACHE", "./models_cache")
+_DATA_DIR = os.getenv("VISIONHARNESS_DATA_DIR", ".")
+MODELS_CACHE_DIR = os.getenv("VISIONHARNESS_MODELS_CACHE", os.path.join(_DATA_DIR, "models_cache"))
 
 
 def _safe_pkg_version(pkg_name: str) -> Optional[str]:
