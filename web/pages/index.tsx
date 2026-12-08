@@ -3213,12 +3213,13 @@ Capabilities:
               }`}
             />
 
-            {/* Right Sidebar: t3code-style Thread & Composer */}
+            {/* Right Sidebar: Floating Rounded macOS-style Chat Panel */}
+            <div className="p-2.5 pl-1 shrink-0 h-full flex bg-[#09090b]">
             <div
               style={{ width: chatSidebarWidth }}
-              className="flex flex-col bg-[#0c0c0f] shrink-0 h-full overflow-hidden select-text selection:bg-white/20 selection:text-white"
+              className="flex flex-col bg-[#0c0c0f] rounded-[22px] border border-white/[0.08] shadow-[0_8px_30px_rgba(0,0,0,0.24)] h-full overflow-hidden select-text selection:bg-white/20 selection:text-white"
             >
-              <div className="h-12 border-b border-white/[0.07] px-3.5 flex items-center justify-between gap-2 bg-[#0c0c0f] shrink-0">
+              <div className="h-12 border-b border-white/[0.07] px-4 flex items-center justify-between gap-2 bg-[#0c0c0f] shrink-0">
                 <span className="text-[13px] font-medium text-zinc-200 truncate">
                   {showChatHistory ? "Chats" : (activeSession?.name || "Live CCTV Stream")}
                 </span>
@@ -3226,9 +3227,9 @@ Capabilities:
                   type="button"
                   onClick={() => setShowChatHistory(v => !v)}
                   title={showChatHistory ? "Back to current chat" : "Previous chats & new chat"}
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors border shrink-0 ${
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors border shrink-0 ${
                     showChatHistory
-                      ? "bg-white/[0.1] border-white/[0.16] text-white"
+                      ? "bg-[#0A84FF] border-[#0A84FF] text-white"
                       : "bg-transparent hover:bg-white/[0.06] border-transparent text-zinc-400 hover:text-zinc-200"
                   }`}
                 >
@@ -3248,7 +3249,7 @@ Capabilities:
                         handleNewLiveChat();
                       }
                     }}
-                    className="w-full h-9 px-3 rounded-xl bg-[#0A84FF] hover:bg-[#007AFF] text-white text-[13px] font-medium flex items-center justify-center gap-2 transition-colors"
+                    className="w-full h-9 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-100 text-[13px] font-medium flex items-center justify-center gap-2 transition-colors"
                   >
                     <Plus className="w-4 h-4" strokeWidth={2} />
                     <span>New chat</span>
@@ -3269,20 +3270,29 @@ Capabilities:
                             setSelectedComponent(null);
                             setShowChatHistory(false);
                           }}
-                          className={`w-full px-3 py-2.5 rounded-xl text-left flex items-center justify-between gap-2 transition-colors border ${
+                          className={`w-full px-3 py-2.5 rounded-xl text-left flex items-center justify-between gap-2 transition-colors ${
                             isActive
-                              ? "bg-white/[0.08] border-white/[0.12] text-zinc-100"
-                              : "bg-transparent hover:bg-white/[0.04] border-transparent text-zinc-400 hover:text-zinc-200"
+                              ? "bg-[#0A84FF] text-white shadow-sm"
+                              : "bg-transparent hover:bg-white/[0.05] text-zinc-300"
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <MessageSquare className="w-3.5 h-3.5 shrink-0 text-zinc-500" strokeWidth={1.6} />
+                            <MessageSquare
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isActive ? "text-white/90" : "text-zinc-500"
+                              }`}
+                              strokeWidth={1.6}
+                            />
                             <span className="text-[13px] font-medium truncate">
                               {s.name || s.id}
                             </span>
                           </div>
                           {typeof s.count === "number" && s.count > 0 && (
-                            <span className="text-[11px] font-mono tabular-nums text-zinc-500 shrink-0">
+                            <span
+                              className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                                isActive ? "text-white/85" : "text-zinc-500"
+                              }`}
+                            >
                               {s.count}
                             </span>
                           )}
@@ -3514,6 +3524,7 @@ Capabilities:
               </div>
               </>
               )}
+            </div>
             </div>
 
           </div>
