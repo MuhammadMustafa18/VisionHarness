@@ -3213,13 +3213,13 @@ Capabilities:
               }`}
             />
 
-            {/* Right Sidebar: Floating Rounded macOS-style Chat Panel */}
+            {/* Right Sidebar: Floating Rounded Panel (Dark Liquid Glass in dark mode, solid white in light mode) */}
             <div className="p-2.5 pl-1 shrink-0 h-full flex bg-[#09090b]">
             <div
               style={{ width: chatSidebarWidth }}
-              className="flex flex-col bg-[#0c0c0f] rounded-[22px] border border-white/[0.08] shadow-[0_8px_30px_rgba(0,0,0,0.24)] h-full overflow-hidden select-text selection:bg-white/20 selection:text-white"
+              className="relative vh-chat-panel flex flex-col rounded-[22px] h-full overflow-hidden select-text selection:bg-white/20 selection:text-white"
             >
-              <div className="h-12 border-b border-white/[0.07] px-4 flex items-center justify-between gap-2 bg-[#0c0c0f] shrink-0">
+              <div className="h-12 border-b border-white/[0.07] px-4 flex items-center justify-between gap-2 shrink-0">
                 <span className="text-[13px] font-medium text-zinc-200 truncate">
                   {showChatHistory ? "Chats" : (activeSession?.name || "Live CCTV Stream")}
                 </span>
@@ -3451,7 +3451,7 @@ Capabilities:
               </div>
 
               {/* iMessage / Liquid Glass Prompt Composer */}
-              <div className="px-3 py-2.5 border-t border-white/[0.07] bg-[#0c0c0f] shrink-0 space-y-2">
+              <div className="px-3 py-2.5 border-t border-white/[0.07] shrink-0 space-y-2">
                 {videoFile && (
                   <div className="flex items-center justify-between px-3 py-1 rounded-full bg-white/[0.06] border border-white/[0.1] text-[11.5px] text-zinc-200">
                     <span className="truncate font-mono">{videoFile.name}</span>
