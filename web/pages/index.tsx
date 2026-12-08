@@ -2102,15 +2102,15 @@ Capabilities:
       <aside className={`relative overflow-hidden vh-sidebar-glass flex flex-col justify-between select-none shrink-0 h-full transition-[width] duration-200 z-20 ${
         sidebarCollapsed ? "w-16" : "w-60"
       }`}>
-        {/* Subtle ambient tint behind sidebar glass so refraction has depth */}
+        {/* Subtle ambient sheen behind sidebar glass so refraction has depth without blue tint */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 -z-10 opacity-45"
           style={{
             background:
               theme === "light"
-                ? "radial-gradient(circle at 20% 15%, rgba(0,122,255,0.18), transparent 55%), radial-gradient(circle at 80% 85%, rgba(255,95,125,0.16), transparent 55%)"
-                : "radial-gradient(circle at 20% 15%, rgba(10,132,255,0.2), transparent 55%), radial-gradient(circle at 80% 85%, rgba(94,92,230,0.18), transparent 55%)",
+                ? "radial-gradient(circle at 20% 15%, rgba(0,122,255,0.16), transparent 55%), radial-gradient(circle at 80% 85%, rgba(255,95,125,0.14), transparent 55%)"
+                : "radial-gradient(circle at 25% 15%, rgba(255,255,255,0.07), transparent 55%), radial-gradient(circle at 80% 85%, rgba(255,255,255,0.04), transparent 55%)",
           }}
         />
         <div className="flex flex-col min-h-0 flex-1">
