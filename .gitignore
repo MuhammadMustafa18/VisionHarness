@@ -88,6 +88,7 @@ services/whatsapp-bridge/auth_info_baileys/
 
 # Runtime / local junk
 sessions/
+vps-data/
 images/
 bash.exe.stackdump
 *.stackdump
