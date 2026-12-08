@@ -281,9 +281,26 @@ class LiveCameraWorker:
         self.model = handle.model
         self._loaded_model_name = handle.model_name
         
-        self.box_annotator = sv.BoxAnnotator(thickness=2)
-        self.label_annotator = sv.LabelAnnotator(text_scale=0.45, text_padding=4)
-        self.trace_annotator = sv.TraceAnnotator(trace_length=30, thickness=2)
+        crop_blue = sv.Color.from_hex("#0A84FF")
+        trace_blue = sv.Color.from_hex("#38BDF8")
+        self.box_annotator = sv.BoxCornerAnnotator(
+            color=crop_blue,
+            thickness=2,
+            corner_length=12,
+        )
+        self.label_annotator = sv.LabelAnnotator(
+            color=crop_blue,
+            text_color=sv.Color.WHITE,
+            text_scale=0.38,
+            text_thickness=1,
+            text_padding=3,
+            border_radius=4,
+        )
+        self.trace_annotator = sv.TraceAnnotator(
+            color=trace_blue,
+            trace_length=24,
+            thickness=1,
+        )
 
         self._setup_geometry()
 

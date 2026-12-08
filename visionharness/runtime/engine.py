@@ -68,10 +68,27 @@ class VisionRuntime:
             model_name = f"{model_name}.pt"
         self.model = YOLO(model_name)
 
-        # Annotators via supervision
-        self.box_annotator = sv.BoxAnnotator(thickness=2)
-        self.label_annotator = sv.LabelAnnotator(text_scale=0.5, text_thickness=1)
-        self.trace_annotator = sv.TraceAnnotator(thickness=2, trace_length=50)
+        # Annotators via supervision (clean bluish corner-crop style)
+        crop_blue = sv.Color.from_hex("#0A84FF")
+        trace_blue = sv.Color.from_hex("#38BDF8")
+        self.box_annotator = sv.BoxCornerAnnotator(
+            color=crop_blue,
+            thickness=2,
+            corner_length=12,
+        )
+        self.label_annotator = sv.LabelAnnotator(
+            color=crop_blue,
+            text_color=sv.Color.WHITE,
+            text_scale=0.38,
+            text_thickness=1,
+            text_padding=3,
+            border_radius=4,
+        )
+        self.trace_annotator = sv.TraceAnnotator(
+            color=trace_blue,
+            thickness=1,
+            trace_length=30,
+        )
 
         # Line zones for in/out counting
         self.line_zones = []
