@@ -359,6 +359,7 @@ body {
 /* Keep iMessage blue user bubbles & Dark Liquid Glass video overlays crisp in light theme */
 [data-theme="light"] .bg-\[\#0A84FF\],
 [data-theme="light"] .bg-\[\#0A84FF\] .text-white,
+[data-theme="light"] .bg-\[\#121316\] .bg-\[\#0A84FF\],
 [data-theme="light"] .bg-zinc-950\/65,
 [data-theme="light"] .bg-zinc-950\/65 .text-zinc-100,
 [data-theme="light"] .bg-zinc-950\/65 .text-zinc-300,

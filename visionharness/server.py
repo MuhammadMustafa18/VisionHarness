@@ -958,3 +958,272 @@ def save_notifications_config(cfg: NotificationConfigRequest):
 
     return {"status": "saved", "channels": get_notification_config()}
 
+
+# =========================================================================
+# Local & Popular Models Library (Inventory, RAM/Disk Macros, Download, Delete)
+# =========================================================================
+
+POPULAR_MODELS_CATALOG = [
+    {
+        "id": "yolo11n.pt",
+        "name": "YOLO11 Nano",
+        "family": "YOLO11",
+        "tier": "n",
+        "est_disk_mb": 5.4,
+        "est_ram_mb": 180,
+        "description": "Fastest general-purpose detector. Ideal for real-time CPU or multi-camera CCTV.",
+        "tags": ["fast", "80 COCO", "default"],
+    },
+    {
+        "id": "yolo11s.pt",
+        "name": "YOLO11 Small",
+        "family": "YOLO11",
+        "tier": "s",
+        "est_disk_mb": 18.5,
+        "est_ram_mb": 280,
+        "description": "Higher recall on small/distant CCTV subjects while staying responsive.",
+        "tags": ["balanced", "small objects"],
+    },
+    {
+        "id": "yolo11m.pt",
+        "name": "YOLO11 Medium",
+        "family": "YOLO11",
+        "tier": "m",
+        "est_disk_mb": 38.8,
+        "est_ram_mb": 460,
+        "description": "High-accuracy detector for dense crowds, GPU deployments, and occlusion.",
+        "tags": ["high accuracy", "GPU"],
+    },
+    {
+        "id": "yolov8n.pt",
+        "name": "YOLOv8 Nano",
+        "family": "YOLOv8",
+        "tier": "n",
+        "est_disk_mb": 6.2,
+        "est_ram_mb": 180,
+        "description": "Battle-tested lightweight detector for edge devices and CPU streams.",
+        "tags": ["fast", "edge"],
+    },
+    {
+        "id": "yolov8s.pt",
+        "name": "YOLOv8 Small",
+        "family": "YOLOv8",
+        "tier": "s",
+        "est_disk_mb": 21.5,
+        "est_ram_mb": 290,
+        "description": "Solid step up in precision over Nano for retail and perimeter feeds.",
+        "tags": ["balanced", "80 COCO"],
+    },
+    {
+        "id": "yolov8s-worldv2.pt",
+        "name": "YOLO-World v2 Small",
+        "family": "YOLO-World",
+        "tier": "s",
+        "est_disk_mb": 27.0,
+        "est_ram_mb": 420,
+        "description": "Open-vocabulary detector: type any custom class (hard hat, forklift, package).",
+        "tags": ["open-vocab", "custom classes"],
+    },
+    {
+        "id": "yolo11n-pose.pt",
+        "name": "YOLO11 Nano Pose",
+        "family": "YOLO11 Pose",
+        "tier": "n",
+        "est_disk_mb": 6.0,
+        "est_ram_mb": 200,
+        "description": "Detects 17 human body keypoints in real time for fall/posture analytics.",
+        "tags": ["pose", "keypoints"],
+    },
+    {
+        "id": "yolo11n-seg.pt",
+        "name": "YOLO11 Nano Seg",
+        "family": "YOLO11 Seg",
+        "tier": "n",
+        "est_disk_mb": 5.9,
+        "est_ram_mb": 210,
+        "description": "Pixel-level instance segmentation masks at real-time nano speed.",
+        "tags": ["segmentation", "masks"],
+    },
+]
+
+_CATALOG_BY_ID = {m["id"].lower(): m for m in POPULAR_MODELS_CATALOG}
+
+
+def _estimate_ram_mb(filename: str, disk_mb: float) -> int:
+    meta = _CATALOG_BY_ID.get(os.path.basename(filename).lower())
+    if meta:
+        return int(meta["est_ram_mb"])
+    return int(max(160, round(disk_mb * 10 + 120)))
+
+
+def _scan_downloaded_models() -> List[Dict[str, Any]]:
+    from visionharness.runtime.model_pool import ModelPool
+    from visionharness.runtime.system_compat import MODELS_CACHE_DIR, _detect_model_tier
+
+    loaded_names = {os.path.basename(str(n)).lower() for n in ModelPool.stats().get("loaded_models", [])}
+    seen_paths = set()
+    items: List[Dict[str, Any]] = []
+
+    search_dirs = []
+    if os.path.isdir(MODELS_CACHE_DIR):
+        search_dirs.append(("cache", MODELS_CACHE_DIR))
+    cwd = os.getcwd()
+    if os.path.abspath(cwd) != os.path.abspath(MODELS_CACHE_DIR):
+        search_dirs.append(("workspace", cwd))
+
+    for location, d in search_dirs:
+        try:
+            fnames = sorted(os.listdir(d))
+        except Exception:
+            continue
+        for fname in fnames:
+            if not fname.lower().endswith((".pt", ".onnx")):
+                continue
+            full = os.path.abspath(os.path.join(d, fname))
+            if not os.path.isfile(full) or full.lower() in seen_paths:
+                continue
+            seen_paths.add(full.lower())
+            size_mb = round(os.path.getsize(full) / (1024 * 1024), 2)
+            cat = _CATALOG_BY_ID.get(fname.lower())
+            is_loaded = fname.lower() in loaded_names
+            items.append(
+                {
+                    "id": fname,
+                    "name": cat["name"] if cat else fname,
+                    "family": cat["family"] if cat else "Custom",
+                    "tier": cat["tier"] if cat else (_detect_model_tier(fname) or "custom"),
+                    "description": cat["description"] if cat else f"Local {location} weight file",
+                    "tags": cat["tags"] if cat else [location, os.path.splitext(fname)[1].lstrip(".").upper()],
+                    "local_path": full,
+                    "location": location,
+                    "disk_mb": size_mb,
+                    "est_ram_mb": _estimate_ram_mb(fname, size_mb),
+                    "loaded_in_memory": is_loaded,
+                }
+            )
+    return items
+
+
+@app.get("/api/models")
+def list_models_inventory():
+    """Return downloaded models, popular downloadable models, and system disk/RAM macros."""
+    from visionharness.runtime.system_compat import (
+        MODELS_CACHE_DIR,
+        check_model_compatibility,
+        get_system_profile,
+    )
+
+    profile = get_system_profile(MODELS_CACHE_DIR)
+    downloaded = _scan_downloaded_models()
+    downloaded_ids = {m["id"].lower() for m in downloaded}
+
+    popular = []
+    for entry in POPULAR_MODELS_CATALOG:
+        if entry["id"].lower() in downloaded_ids:
+            continue
+        compat = check_model_compatibility(
+            filename=entry["id"],
+            size_mb=entry["est_disk_mb"],
+            mode="ultralytics",
+            profile=profile,
+        )
+        popular.append(
+            {
+                **entry,
+                "compatible": compat["compatible"],
+                "compat_level": compat["level"],
+                "compat_warnings": compat["warnings"],
+            }
+        )
+
+    total_disk_mb = round(sum(m["disk_mb"] for m in downloaded), 2)
+    loaded_ram_mb = sum(m["est_ram_mb"] for m in downloaded if m["loaded_in_memory"])
+
+    return {
+        "downloaded": downloaded,
+        "popular": popular,
+        "macros": {
+            "downloaded_count": len(downloaded),
+            "loaded_count": sum(1 for m in downloaded if m["loaded_in_memory"]),
+            "total_disk_mb": total_disk_mb,
+            "loaded_ram_mb": loaded_ram_mb,
+            "disk_free_gb": profile.get("disk_free_gb"),
+            "ram_total_gb": profile.get("ram_total_gb"),
+            "ram_available_gb": profile.get("ram_available_gb"),
+            "vram_total_gb": profile.get("vram_total_gb"),
+            "vram_free_gb": profile.get("vram_free_gb"),
+            "device": profile.get("device"),
+            "device_name": profile.get("device_name"),
+        },
+    }
+
+
+class ModelDownloadRequest(BaseModel):
+    model: str
+    repo_id: Optional[str] = None
+    filename: Optional[str] = None
+
+
+@app.post("/api/models/download")
+def download_model_endpoint(req: ModelDownloadRequest):
+    """Download a popular Ultralytics model (or Hugging Face weight) into models_cache."""
+    from visionharness.runtime.system_compat import MODELS_CACHE_DIR
+
+    if req.repo_id:
+        from visionharness.runtime.model_hub import download_hf_model
+        return download_hf_model(repo_id=req.repo_id, filename=req.filename)
+
+    model_name = os.path.basename((req.model or "").strip())
+    if not model_name or not model_name.lower().endswith((".pt", ".onnx")):
+        raise HTTPException(status_code=400, detail="Invalid model filename.")
+
+    os.makedirs(MODELS_CACHE_DIR, exist_ok=True)
+    target_path = os.path.join(MODELS_CACHE_DIR, model_name)
+    try:
+        from ultralytics import YOLO
+        YOLO(target_path)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to download {model_name}: {exc}")
+
+    size_mb = round(os.path.getsize(target_path) / (1024 * 1024), 2) if os.path.exists(target_path) else 0.0
+    return {"status": "downloaded", "model": model_name, "local_path": os.path.abspath(target_path), "disk_mb": size_mb}
+
+
+@app.delete("/api/models/{model_id}")
+def delete_model_endpoint(model_id: str):
+    """Unload a model from ModelPool and delete its weight file from disk."""
+    from visionharness.runtime.model_pool import ModelPool
+    from visionharness.runtime.system_compat import MODELS_CACHE_DIR
+
+    safe_name = os.path.basename((model_id or "").strip())
+    if not safe_name or not safe_name.lower().endswith((".pt", ".onnx")):
+        raise HTTPException(status_code=400, detail="Invalid model filename.")
+
+    candidates = [
+        os.path.join(MODELS_CACHE_DIR, safe_name),
+        os.path.join(os.getcwd(), safe_name),
+    ]
+    deleted_paths = []
+    freed_mb = 0.0
+
+    # Release any in-memory pooled tensors first
+    ModelPool.unload(safe_name)
+
+    for path in candidates:
+        abs_p = os.path.abspath(path)
+        if os.path.isfile(abs_p):
+            freed_mb += os.path.getsize(abs_p) / (1024 * 1024)
+            os.remove(abs_p)
+            deleted_paths.append(abs_p)
+
+    if not deleted_paths:
+        raise HTTPException(status_code=404, detail=f"Model '{safe_name}' not found on disk.")
+
+    return {
+        "status": "deleted",
+        "model": safe_name,
+        "freed_mb": round(freed_mb, 2),
+        "deleted_paths": deleted_paths,
+    }
+
+

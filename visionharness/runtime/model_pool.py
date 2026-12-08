@@ -46,6 +46,11 @@ class ModelPool:
         resolved = model_name or "yolo11n.pt"
         if resolved == "yolo11n.pt" and not os.path.exists(resolved) and os.path.exists("yolov8n.pt"):
             resolved = "yolov8n.pt"
+        elif not os.path.isabs(resolved) and not os.path.exists(resolved):
+            from visionharness.runtime.system_compat import MODELS_CACHE_DIR
+            cached_candidate = os.path.join(MODELS_CACHE_DIR, resolved)
+            if os.path.exists(cached_candidate):
+                resolved = cached_candidate
 
         key = cls._make_key(resolved, classes)
         with cls._lock:
@@ -76,6 +81,26 @@ class ModelPool:
                 "loaded_models": [h.model_name for h in cls._models.values()],
                 "count": len(cls._models),
             }
+
+    @classmethod
+    def unload(cls, model_name: str) -> int:
+        """Evict any pooled entries matching `model_name` (by path or basename) and free memory."""
+        import gc
+        target_base = os.path.basename(model_name or "").lower()
+        target_norm = os.path.normpath(model_name or "").lower()
+        removed = 0
+        with cls._lock:
+            to_del = [
+                k for k, h in cls._models.items()
+                if os.path.basename(h.model_name).lower() == target_base
+                or os.path.normpath(h.model_name).lower() == target_norm
+            ]
+            for k in to_del:
+                cls._models.pop(k, None)
+                removed += 1
+        if removed:
+            gc.collect()
+        return removed
 
     @classmethod
     def clear(cls) -> None:

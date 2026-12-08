@@ -49,6 +49,8 @@ import {
   PanelLeft,
   Bell,
   MessageCircle,
+  Download,
+  HardDrive,
   Check,
   LogOut,
   QrCode,
@@ -301,7 +303,7 @@ export default function VisionHarnessApp() {
     window.addEventListener("mouseup", onMouseUp);
   };
   const [activeMediaFilter, setActiveMediaFilter] = useState<"all" | "live" | "videos" | "models" | "alerts">("all");
-  const [activeTab, setActiveTab] = useState<"workspace" | "wall" | "alerts" | "whatsapp">("workspace");
+  const [activeTab, setActiveTab] = useState<"workspace" | "wall" | "alerts" | "whatsapp" | "models">("workspace");
   const [liveWallStreams, setLiveWallStreams] = useState<any[]>([]);
   const [modelPoolStats, setModelPoolStats] = useState<{ count: number; loaded_models: string[] }>({ count: 0, loaded_models: [] });
   const [notifTgToken, setNotifTgToken] = useState("");
@@ -751,6 +753,83 @@ export default function VisionHarnessApp() {
   const [waName, setWaName] = useState<string | null>(null);
   const [waQr, setWaQr] = useState<string | null>(null);
   const [waAlertsEnabled, setWaAlertsEnabled] = useState(true);
+
+  // Models Library State (Downloaded, Popular, System RAM/Disk Macros)
+  const [modelsInventory, setModelsInventory] = useState<{
+    downloaded: any[];
+    popular: any[];
+    macros: any;
+  } | null>(null);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelSearchQuery, setModelSearchQuery] = useState("");
+  const [downloadingModelId, setDownloadingModelId] = useState<string | null>(null);
+  const [deletingModelId, setDeletingModelId] = useState<string | null>(null);
+  const [modelActionError, setModelActionError] = useState<string | null>(null);
+
+  const refreshModelsInventory = async () => {
+    setLoadingModels(true);
+    setModelActionError(null);
+    try {
+      const res = await apiFetch("/api/models");
+      if (res.ok) {
+        const data = await res.json();
+        setModelsInventory(data);
+      }
+    } catch (err) {
+      console.warn("Failed to fetch models inventory:", err);
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
+  const handleDownloadModel = async (modelId: string) => {
+    setDownloadingModelId(modelId);
+    setModelActionError(null);
+    try {
+      const res = await apiFetch("/api/models/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: modelId }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setModelActionError(err.detail || `Failed to download ${modelId}`);
+      } else {
+        await refreshModelsInventory();
+      }
+    } catch (err: any) {
+      setModelActionError(err?.message || `Failed to download ${modelId}`);
+    } finally {
+      setDownloadingModelId(null);
+    }
+  };
+
+  const handleDeleteModel = async (modelId: string) => {
+    if (!confirm(`Delete ${modelId} from disk and unload it from memory?`)) return;
+    setDeletingModelId(modelId);
+    setModelActionError(null);
+    try {
+      const res = await apiFetch(`/api/models/${encodeURIComponent(modelId)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setModelActionError(err.detail || `Failed to delete ${modelId}`);
+      } else {
+        await refreshModelsInventory();
+      }
+    } catch (err: any) {
+      setModelActionError(err?.message || `Failed to delete ${modelId}`);
+    } finally {
+      setDeletingModelId(null);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === "models" && !modelsInventory) {
+      refreshModelsInventory();
+    }
+  }, [activeTab]);
   const [waMessageSelf, setWaMessageSelf] = useState(false);
   const [waCustomRecipient, setWaCustomRecipient] = useState("923178761858");
   const [waSendingTest, setWaSendingTest] = useState(false);
@@ -2253,6 +2332,33 @@ Capabilities:
                 </div>
               )}
             </button>
+
+            {/* Models Library & Storage */}
+            <button
+              onClick={() => {
+                setActiveTab("models");
+                setSelectedComponent(null);
+                refreshModelsInventory();
+              }}
+              className={`w-full h-9 flex items-center gap-3 px-3 rounded-xl text-[13.5px] font-medium transition-colors text-left border ${
+                activeTab === "models"
+                  ? "bg-white/[0.09] border-white/[0.1] text-zinc-100"
+                  : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]"
+              }`}
+              title="Downloaded & Popular Vision Models"
+            >
+              <Cpu className={`w-4 h-4 shrink-0 ${theme === "light" ? "text-[#007AFF]" : "text-[#0A84FF]"}`} strokeWidth={1.6} />
+              {!sidebarCollapsed && (
+                <div className="flex items-center justify-between flex-1 min-w-0">
+                  <span className="truncate">Models</span>
+                  {(modelsInventory?.macros?.downloaded_count ?? 0) > 0 && (
+                    <span className="text-[11px] font-mono tabular-nums text-zinc-500">
+                      {modelsInventory?.macros?.downloaded_count}
+                    </span>
+                  )}
+                </div>
+              )}
+            </button>
           </div>
         </div>
 
@@ -2352,6 +2458,8 @@ Capabilities:
               <Bell className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
             ) : activeTab === "whatsapp" ? (
               <MessageCircle className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
+            ) : activeTab === "models" ? (
+              <Cpu className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
             ) : activeTab === "wall" ? (
               <Layers className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
             ) : (
@@ -2362,6 +2470,8 @@ Capabilities:
                 ? "Alerts"
                 : activeTab === "whatsapp"
                 ? "WhatsApp"
+                : activeTab === "models"
+                ? "Models"
                 : activeTab === "wall"
                 ? "Live wall"
                 : selectedComponent
@@ -2374,13 +2484,15 @@ Capabilities:
                 ? "Captured alerts"
                 : activeTab === "whatsapp"
                 ? "Notification Gateways"
+                : activeTab === "models"
+                ? "Library & Storage"
                 : activeTab === "wall"
                 ? "Multi-camera"
                 : "Vision workspace"}
             </span>
           </div>
           <div className="flex items-center gap-2 text-zinc-400 text-xs shrink-0">
-            {(activeTab === "alerts" || activeTab === "whatsapp") ? (
+            {(activeTab === "alerts" || activeTab === "whatsapp" || activeTab === "models") ? (
               <button
                 type="button"
                 onClick={() => setActiveTab("workspace")}
@@ -2838,6 +2950,267 @@ Capabilities:
                 </div>
               </div>
 
+            </div>
+          </div>
+        ) : activeTab === "models" ? (
+          /* =========================================================================
+             MODELS LIBRARY & SYSTEM STORAGE/RAM MACROS TAB VIEW
+             ========================================================================= */
+          <div className="flex-1 overflow-y-auto px-6 py-8 select-text bg-[var(--bg-app)]">
+            <div className="w-full max-w-6xl mx-auto space-y-8">
+              {/* Top Header + Search */}
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-2xl font-semibold text-white tracking-tight">Models</h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Manage downloaded weights, explore popular detectors, and monitor disk &amp; RAM footprint.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={modelSearchQuery}
+                      onChange={e => setModelSearchQuery(e.target.value)}
+                      placeholder="Search models..."
+                      className="h-8 pl-8 pr-3 w-52 rounded-full bg-white/[0.06] border border-white/[0.1] text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-white/[0.22]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={refreshModelsInventory}
+                    disabled={loadingModels}
+                    className="h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-xs text-zinc-200 flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingModels ? "animate-spin" : ""}`} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* System Resource Macros */}
+              {modelsInventory?.macros && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                      <span>Model Disk Usage</span>
+                      <HardDrive className="w-3.5 h-3.5 text-[#0A84FF]" />
+                    </div>
+                    <div className="text-lg font-semibold text-white tabular-nums">
+                      {modelsInventory.macros.total_disk_mb} MB
+                    </div>
+                    <div className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                      {modelsInventory.macros.disk_free_gb != null
+                        ? `${modelsInventory.macros.disk_free_gb} GB free on disk`
+                        : `${modelsInventory.macros.downloaded_count} files`}
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                      <span>Active Model RAM</span>
+                      <Activity className="w-3.5 h-3.5 text-emerald-400" />
+                    </div>
+                    <div className="text-lg font-semibold text-white tabular-nums">
+                      ~{modelsInventory.macros.loaded_ram_mb} MB
+                    </div>
+                    <div className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                      {modelsInventory.macros.loaded_count} loaded in pool
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                      <span>System RAM</span>
+                      <Cpu className="w-3.5 h-3.5 text-[#0A84FF]" />
+                    </div>
+                    <div className="text-lg font-semibold text-white tabular-nums">
+                      {modelsInventory.macros.ram_available_gb != null
+                        ? `${modelsInventory.macros.ram_available_gb} GB free`
+                        : "—"}
+                    </div>
+                    <div className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                      {modelsInventory.macros.ram_total_gb != null
+                        ? `${modelsInventory.macros.ram_total_gb} GB total RAM`
+                        : "Memory telemetry"}
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                      <span>Compute Device</span>
+                      <Sparkles className="w-3.5 h-3.5 text-[#0A84FF]" />
+                    </div>
+                    <div className="text-lg font-semibold text-white truncate">
+                      {modelsInventory.macros.device_name || "CPU"}
+                    </div>
+                    <div className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                      {modelsInventory.macros.vram_total_gb != null
+                        ? `${modelsInventory.macros.vram_free_gb ?? "?"}/${modelsInventory.macros.vram_total_gb} GB VRAM`
+                        : `${(modelsInventory.macros.device || "cpu").toUpperCase()} inference`}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {modelActionError && (
+                <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-400">
+                  {modelActionError}
+                </div>
+              )}
+
+              {(() => {
+                const q = modelSearchQuery.trim().toLowerCase();
+                const matches = (m: any) =>
+                  !q ||
+                  String(m.name || "").toLowerCase().includes(q) ||
+                  String(m.id || "").toLowerCase().includes(q) ||
+                  String(m.description || "").toLowerCase().includes(q) ||
+                  (m.tags || []).some((t: string) => t.toLowerCase().includes(q));
+                const downloadedList = (modelsInventory?.downloaded || []).filter(matches);
+                const popularList = (modelsInventory?.popular || []).filter(matches);
+
+                return (
+                  <>
+                    {/* Downloaded Models */}
+                    <div className="space-y-3">
+                      <div className="flex items-baseline justify-between">
+                        <div>
+                          <h3 className="text-base font-semibold text-white">Downloaded</h3>
+                          <p className="text-xs text-zinc-500">Stored locally on your system</p>
+                        </div>
+                        <span className="text-xs font-mono text-zinc-500">{downloadedList.length} installed</span>
+                      </div>
+
+                      {downloadedList.length === 0 ? (
+                        <div className="rounded-2xl border border-white/[0.08] bg-[#121316] p-8 text-center text-xs text-zinc-500">
+                          {loadingModels ? "Scanning local models..." : "No matching downloaded models found."}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                          {downloadedList.map((m: any) => (
+                            <div
+                              key={m.local_path || m.id}
+                              className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 flex flex-col justify-between gap-3 transition-colors hover:border-white/[0.16]"
+                            >
+                              <div className="space-y-2.5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="w-10 h-10 rounded-xl bg-[#0A84FF]/15 border border-[#0A84FF]/25 flex items-center justify-center shrink-0">
+                                    <Cpu className="w-5 h-5 text-[#0A84FF]" strokeWidth={1.75} />
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    {m.loaded_in_memory && (
+                                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+                                        In RAM
+                                      </span>
+                                    )}
+                                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-400">
+                                      {m.tier}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <div className="text-[14px] font-semibold text-white truncate">{m.name}</div>
+                                  <div className="text-[11px] font-mono text-zinc-500 truncate">{m.id}</div>
+                                </div>
+
+                                <p className="text-[11.5px] text-zinc-400 leading-snug line-clamp-2">
+                                  {m.description}
+                                </p>
+                              </div>
+
+                              <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                                <div className="text-[11px] font-mono tabular-nums text-zinc-400">
+                                  <span>{m.disk_mb} MB disk</span>
+                                  <span className="mx-1 text-zinc-600">·</span>
+                                  <span>~{m.est_ram_mb} MB RAM</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteModel(m.id)}
+                                  disabled={deletingModelId === m.id}
+                                  title={`Delete ${m.id} from disk`}
+                                  className="h-7 px-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-400 text-[11px] font-medium flex items-center gap-1 transition-colors disabled:opacity-50 shrink-0"
+                                >
+                                  {deletingModelId === m.id ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Trash className="w-3 h-3" />
+                                  )}
+                                  <span>Delete</span>
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Popular Models (Not Yet Downloaded) */}
+                    <div className="space-y-3">
+                      <div className="flex items-baseline justify-between">
+                        <div>
+                          <h3 className="text-base font-semibold text-white">Popular Models</h3>
+                          <p className="text-xs text-zinc-500">Available to download with estimated disk &amp; RAM impact</p>
+                        </div>
+                        <span className="text-xs font-mono text-zinc-500">{popularList.length} available</span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                        {popularList.map((m: any) => (
+                          <div
+                            key={m.id}
+                            className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 flex flex-col justify-between gap-3 transition-colors hover:border-white/[0.16]"
+                          >
+                            <div className="space-y-2.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center shrink-0">
+                                  <Cpu className="w-5 h-5 text-zinc-400" strokeWidth={1.75} />
+                                </div>
+                                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-400">
+                                  {m.tier}
+                                </span>
+                              </div>
+
+                              <div>
+                                <div className="text-[14px] font-semibold text-white truncate">{m.name}</div>
+                                <div className="text-[11px] font-mono text-zinc-500 truncate">{m.id}</div>
+                              </div>
+
+                              <p className="text-[11.5px] text-zinc-400 leading-snug line-clamp-2">
+                                {m.description}
+                              </p>
+                            </div>
+
+                            <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                              <div className="text-[11px] font-mono tabular-nums text-zinc-400">
+                                <span>~{m.est_disk_mb} MB</span>
+                                <span className="mx-1 text-zinc-600">·</span>
+                                <span>~{m.est_ram_mb} MB RAM</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadModel(m.id)}
+                                disabled={downloadingModelId !== null}
+                                className="h-7 px-2.5 rounded-lg bg-[#0A84FF] hover:bg-[#007AFF] text-white text-[11px] font-medium flex items-center gap-1 transition-colors disabled:opacity-50 shrink-0"
+                              >
+                                {downloadingModelId === m.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Download className="w-3 h-3" />
+                                )}
+                                <span>{downloadingModelId === m.id ? "Downloading" : "Get"}</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
         ) : selectedComponent ? (
