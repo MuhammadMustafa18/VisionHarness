@@ -38,7 +38,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "externalBin": ["binaries/visionharness-server"],
+    "externalBin": [
+      "binaries/visionharness-server",
+      "binaries/visionharness-node"
+    ],
+    "resources": ["resources/pi-bridge.mjs"],
     "shortDescription": "Agentic computer vision builder",
     "longDescription": "Design, ground and run computer vision tracking pipelines on video, with a bundled local inference backend."
   }
