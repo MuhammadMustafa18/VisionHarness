@@ -691,6 +691,12 @@ export default function VisionHarnessApp() {
     }
   };
   const [showLiveConnectModal, setShowLiveConnectModal] = useState(false);
+  const [connectModalMode, setConnectModalMode] = useState<"add" | "replace">("add");
+  const [connectCameraName, setConnectCameraName] = useState("Camera 1");
+  const [connectStreamUrl, setConnectStreamUrl] = useState("");
+  const [discoveringCameras, setDiscoveringCameras] = useState(false);
+  const [discoveredCameras, setDiscoveredCameras] = useState<any[]>([]);
+  const [connectError, setConnectError] = useState<string | null>(null);
   const [liveCameraLabel, setLiveCameraLabel] = useState("CAM-01: Live Camera Feed");
   const [liveFps, setLiveFps] = useState(0.0);
   const [liveHealthStatus, setLiveHealthStatus] = useState<"online" | "reconnecting" | "offline">("online");
@@ -943,33 +949,100 @@ Capabilities:
     };
   }, [workspaceState, activeSessionId]);
 
-  const handleConnectStream = async (targetUrl?: string) => {
-    const urlToUse = targetUrl || liveInputUrl.trim() || liveStreamUrl;
-    if (!urlToUse) return;
+  const openConnectModal = (mode: "add" | "replace" = "add") => {
+    setConnectModalMode(mode);
+    setConnectError(null);
+    setConnectCameraName(
+      mode === "add"
+        ? `Camera ${liveWallStreams.length + 1}`
+        : liveCameraLabel || "Live Camera"
+    );
+    setConnectStreamUrl(mode === "replace" ? liveStreamUrl : "");
+    setShowLiveConnectModal(true);
+  };
+
+  const handleDiscoverCameras = async () => {
+    setDiscoveringCameras(true);
+    setConnectError(null);
+    try {
+      const res = await apiFetch("/api/tools/discover_cameras", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input: { timeout_sec: 1.8, scan_subnet: true }, workspace: {} }),
+      });
+      const data = await res.json();
+      const cams = data?.output?.cameras || [];
+      setDiscoveredCameras(cams);
+      if (cams.length === 0) {
+        setConnectError("No ONVIF/LAN cameras found automatically. Paste an RTSP or HTTP URL below.");
+      }
+    } catch (e: any) {
+      setConnectError(`Discovery failed: ${e?.message || e}`);
+    } finally {
+      setDiscoveringCameras(false);
+    }
+  };
+
+  const handleConnectStream = async (
+    targetUrl?: string,
+    opts?: { mode?: "add" | "replace"; name?: string }
+  ) => {
+    const mode = opts?.mode || connectModalMode;
+    const urlToUse = (targetUrl || connectStreamUrl || liveInputUrl).trim() || liveStreamUrl;
+    if (!urlToUse) {
+      setConnectError("Enter a camera RTSP/HTTP URL, webcam index (0), or video path.");
+      return;
+    }
+
+    const useNewSession = mode === "add" && isLiveConnected;
+    const targetSessionId = useNewSession ? `cam_${Date.now()}` : activeSessionId;
+    const friendlyName = (opts?.name || connectCameraName || "").trim() || `Camera ${liveWallStreams.length + 1}`;
 
     setIsLiveConnecting(true);
+    setConnectError(null);
     try {
       const res = await apiFetch("/api/live/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          session_id: activeSessionId,
+          session_id: targetSessionId,
           stream_url: urlToUse,
+          camera_name: friendlyName,
           goal: "Live video tracking and spatial monitoring"
         })
       });
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        alert(err.detail || "Failed to connect to stream. Please check URL.");
+        setConnectError(err.detail || "Failed to connect to stream. Please check URL.");
         setIsLiveConnecting(false);
         return;
       }
 
       const data = await res.json();
+      if (useNewSession) {
+        const newSess: WorkflowSession = {
+          id: targetSessionId,
+          name: friendlyName,
+          domain: "live_cctv",
+          folder: "Live Feeds",
+        };
+        setSessions(prev => [newSess, ...prev]);
+        apiFetch("/api/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: targetSessionId, name: friendlyName }),
+        }).catch(() => {});
+        setActiveSessionId(targetSessionId);
+      }
+
+      setLiveCameraLabel(friendlyName);
       setLiveStreamUrl(urlToUse);
+      setLiveFeedNonce(Date.now());
       setIsLiveConnected(true);
       setShowLiveConnectModal(false);
+      setActiveTab("workspace");
+      refreshLiveWall();
       if (data.snapshot_url) {
         setLiveSnapshotUrl(apiUrl(`${data.snapshot_url}`));
       }
@@ -981,6 +1054,7 @@ Capabilities:
         video_url: data.snapshot_url ? apiUrl(`${data.snapshot_url}`) : undefined,
         spec: {
           ...(prev.spec || {}),
+          name: friendlyName,
           geometry_type: data.grounding?.geometry_type || "polygon",
           zones: data.grounding?.zones || [],
           lines: data.grounding?.lines || []
@@ -994,14 +1068,14 @@ Capabilities:
           {
             id: Date.now().toString(),
             sender: "bot",
-            text: `Connected to live stream! 📡\n\n**Scene Grounding:**\n${data.grounding.scene_analysis}\n\nWhat objects or activities would you like to track on this camera?`,
+            text: `Connected to **${friendlyName}**.\n\n${data.grounding.scene_analysis}\n\nWhat would you like to track on this camera?`,
             thoughts: "Live stream connected. Initial snapshot captured and grounded via VLM.",
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           }
         ]);
       }
     } catch (e: any) {
-      alert("Error connecting to live stream: " + e.message);
+      setConnectError("Error connecting to live stream: " + e.message);
     } finally {
       setIsLiveConnecting(false);
     }
@@ -2255,13 +2329,22 @@ Capabilities:
                     {liveWallStreams.length} active stream{liveWallStreams.length === 1 ? "" : "s"} · {modelPoolStats.count} shared model{modelPoolStats.count === 1 ? "" : "s"} in pool
                   </p>
                 </div>
-                <button
-                  onClick={refreshLiveWall}
-                  className="h-7 px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-300 flex items-center gap-1.5 transition-colors"
-                >
-                  <RefreshCw className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.6} />
-                  <span>Refresh</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => openConnectModal("add")}
+                    className="h-7 px-3 rounded-lg bg-[#0A84FF] hover:bg-[#007AFF] text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+                    <span>Add camera</span>
+                  </button>
+                  <button
+                    onClick={refreshLiveWall}
+                    className="h-7 px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-300 flex items-center gap-1.5 transition-colors"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.6} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
               </div>
 
               {liveWallStreams.length === 0 ? (
@@ -2319,6 +2402,14 @@ Capabilities:
                             <span className="truncate">{cam.model || "yolo11n.pt"}</span>
                             <span>{cam.active_tracks} tracks · {cam.current_inside} in zone</span>
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => openConnectModal("add")}
+                            title="Add another camera stream"
+                            className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-200 hover:text-white hover:bg-white/[0.12] transition-colors shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+                          </button>
                         </div>
                       </div>
                     );
@@ -2744,7 +2835,7 @@ Capabilities:
                         <span>Stop</span>
                       </button>
                       <button
-                        onClick={() => setShowLiveConnectModal(true)}
+                        onClick={() => openConnectModal("replace")}
                         className="h-7 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
                       >
                         <RefreshCw className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.6} />
@@ -2966,6 +3057,14 @@ Capabilities:
                               </button>
                             );
                           })}
+                          <button
+                            type="button"
+                            onClick={() => openConnectModal("add")}
+                            title="Add another camera stream"
+                            className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-200 hover:text-white hover:bg-white/[0.12] transition-colors shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -3000,13 +3099,22 @@ Capabilities:
                   <p className="text-[12.5px] text-zinc-500 mt-1.5 max-w-xs leading-relaxed">
                     Paste an RTSP URL or attach a clip in chat, or share any browser tab as a live camera feed.
                   </p>
-                  <button
-                    onClick={handleStartTabShare}
-                    className="mt-5 h-8 px-3.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-medium flex items-center gap-2 transition-colors"
-                  >
-                    <Video className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    <span>Share tab as live stream</span>
-                  </button>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      onClick={() => openConnectModal("add")}
+                      className="h-8 px-3.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-medium flex items-center gap-2 transition-colors"
+                    >
+                      <Cctv className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>Connect RTSP / IP camera</span>
+                    </button>
+                    <button
+                      onClick={handleStartTabShare}
+                      className="h-8 px-3.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-zinc-200 text-xs font-medium flex items-center gap-2 transition-colors"
+                    >
+                      <Video className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>Share tab as live stream</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -3379,6 +3487,164 @@ Capabilities:
                 {foregroundToastAlert.timestamp}
               </span>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Connect / Add Multiple Camera Streams Modal */}
+      {showLiveConnectModal && (
+        <div
+          onClick={() => setShowLiveConnectModal(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-[#0c0c0f] border border-white/[0.1] shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 pt-4 pb-3.5 flex items-start justify-between gap-3 border-b border-white/[0.07]">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-white/[0.05] border border-white/[0.08] flex items-center justify-center shrink-0">
+                  <Cctv className="w-4 h-4 text-zinc-300" strokeWidth={1.6} />
+                </div>
+                <div>
+                  <h3 className="text-[14px] font-medium text-zinc-100">
+                    {connectModalMode === "add" ? "Add camera stream" : "Switch camera stream"}
+                  </h3>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    Connect an RTSP CCTV feed, IP Webcam, or local USB camera
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLiveConnectModal(false)}
+                className="p-1 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors"
+              >
+                <X className="w-4 h-4" strokeWidth={1.6} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                handleConnectStream();
+              }}
+              className="p-5 space-y-4"
+            >
+              {isLiveConnected && (
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#09090b] border border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => setConnectModalMode("add")}
+                    className={`h-7 rounded-md text-xs font-medium transition-colors ${
+                      connectModalMode === "add"
+                        ? "bg-white/[0.1] text-zinc-100"
+                        : "text-zinc-500 hover:text-zinc-300"
+                    }`}
+                  >
+                    Add new stream
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConnectModalMode("replace")}
+                    className={`h-7 rounded-md text-xs font-medium transition-colors ${
+                      connectModalMode === "replace"
+                        ? "bg-white/[0.1] text-zinc-100"
+                        : "text-zinc-500 hover:text-zinc-300"
+                    }`}
+                  >
+                    Replace current
+                  </button>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-medium text-zinc-400">Camera name</label>
+                <input
+                  type="text"
+                  value={connectCameraName}
+                  onChange={e => setConnectCameraName(e.target.value)}
+                  placeholder="Living Room 2, Front Door, Garage..."
+                  className="w-full h-9 px-3 rounded-lg bg-[#09090b] border border-white/[0.09] focus:border-white/[0.25] text-xs text-zinc-100 placeholder-zinc-600 outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="block text-[11px] font-medium text-zinc-400">Stream URL or device</label>
+                  <button
+                    type="button"
+                    onClick={handleDiscoverCameras}
+                    disabled={discoveringCameras}
+                    className="text-[11px] text-[#0A84FF] hover:underline disabled:opacity-50"
+                  >
+                    {discoveringCameras ? "Scanning LAN..." : "Scan LAN cameras"}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={connectStreamUrl}
+                  onChange={e => setConnectStreamUrl(e.target.value)}
+                  placeholder="rtsp://admin:pass@192.168.1.42:554/stream1 or http://..."
+                  className="w-full h-9 px-3 rounded-lg bg-[#09090b] border border-white/[0.09] focus:border-white/[0.25] text-xs font-mono text-zinc-100 placeholder-zinc-600 outline-none"
+                />
+              </div>
+
+              {discoveredCameras.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] text-zinc-500">Discovered on network</div>
+                  <div className="max-h-28 overflow-y-auto space-y-1">
+                    {discoveredCameras.map((c: any, idx: number) => {
+                      const candidate = c.rtsp_url || c.url || (c.ip ? `http://${c.ip}:8080/video` : "");
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            if (candidate) setConnectStreamUrl(candidate);
+                            if (c.ip && !connectCameraName) setConnectCameraName(c.ip);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-left flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="font-mono text-zinc-200 truncate">{candidate || c.ip}</span>
+                          <span className="text-zinc-500 shrink-0">{c.brand || c.type || "camera"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {connectError && (
+                <div className="text-xs px-3 py-2 rounded-lg bg-red-950/30 border border-red-500/30 text-red-300">
+                  {connectError}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-white/[0.07] flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowLiveConnectModal(false)}
+                  className="h-8 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05] transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isLiveConnecting || !connectStreamUrl.trim()}
+                  className="h-8 px-3.5 rounded-lg bg-[#0A84FF] hover:bg-[#007AFF] disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
+                >
+                  {isLiveConnecting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>
+                    {isLiveConnecting
+                      ? "Connecting..."
+                      : connectModalMode === "add"
+                      ? "Add stream"
+                      : "Connect"}
+                  </span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
