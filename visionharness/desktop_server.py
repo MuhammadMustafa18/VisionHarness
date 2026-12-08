@@ -44,7 +44,14 @@ def main() -> None:
     port = int(os.getenv("VISIONHARNESS_PORT", "8000"))
 
     print(f"[VisionHarness] backend ready on http://{host}:{port}", flush=True)
-    uvicorn.run(app, host=host, port=port, log_level="info", access_log=False)
+    uvicorn.run(
+        app,
+        host=host,
+        port=port,
+        log_level="info",
+        access_log=False,
+        timeout_graceful_shutdown=2,
+    )
 
 
 if __name__ == "__main__":

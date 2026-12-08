@@ -835,6 +835,34 @@ def _shutdown_live_streams():
 
 
 @app.on_event("startup")
+def _install_signal_fast_shutdown():
+    """Ensure Ctrl+C / SIGTERM sets SHUTDOWN_EVENT immediately before uvicorn waits on open MJPEG/SSE streams."""
+    import signal
+
+    def _wrap_sig(sig):
+        prev = signal.getsignal(sig)
+
+        def _handler(signum, frame):
+            try:
+                SHUTDOWN_EVENT.set()
+                HARNESS.abort_all()
+                for sid in list(LiveStreamRegistry._streams.keys()):
+                    LiveStreamRegistry.stop(sid)
+            except Exception:
+                pass
+            if callable(prev):
+                prev(signum, frame)
+
+        try:
+            signal.signal(sig, _handler)
+        except Exception:
+            pass
+
+    for s in (signal.SIGINT, signal.SIGTERM):
+        _wrap_sig(s)
+
+
+@app.on_event("startup")
 def _resume_saved_live_streams():
     """Auto-resume persisted CCTV streams and all concurrent alert rules on server boot."""
     saved = load_all_live_states()
