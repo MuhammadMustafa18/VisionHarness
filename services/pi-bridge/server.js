@@ -607,6 +607,7 @@ const server = http.createServer(async (req, res) => {
     sharedModelRuntime = null;
     sharedModel = null;
     sessions.clear();
+    acpManager.shutdownAll();
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ status: "reloaded", active_provider: (process.env.VISIONHARNESS_PROVIDER || "pi").toLowerCase() }));
     return;

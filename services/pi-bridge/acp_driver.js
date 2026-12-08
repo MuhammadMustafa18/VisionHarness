@@ -77,6 +77,7 @@ export function detectAgyStatus(forceRefresh = false) {
 
   let authenticated = false;
   let auth_message = "Sign in required.";
+  let models = [];
   try {
     const out = execFileSync(bin, ["models"], {
       encoding: "utf8",
@@ -85,7 +86,13 @@ export function detectAgyStatus(forceRefresh = false) {
     }).trim();
     authenticated = true;
     const lines = out.split(/\r?\n/).filter((l) => l.trim());
-    auth_message = lines.length > 0 ? `Authenticated · ${lines.length} models available` : "Authenticated · Google account (ACP)";
+    models = lines.map((line) => {
+      const parts = line.split(/\t+/);
+      const id = (parts[0] || "").trim();
+      const name = (parts[1] || parts[0] || "").trim();
+      return { id, name };
+    }).filter((m) => m.id);
+    auth_message = models.length > 0 ? `Authenticated · ${models.length} models available` : "Authenticated · Google account (ACP)";
   } catch (err) {
     const stderr = String(err?.stderr || err?.stdout || err?.message || "").trim();
     const firstLine = stderr.split(/\r?\n/).find((l) => l.trim()) || "Not signed in";
@@ -93,7 +100,7 @@ export function detectAgyStatus(forceRefresh = false) {
     auth_message = firstLine.replace(/^Error:\s*/i, "").slice(0, 200);
   }
 
-  const res = { installed: true, authenticated, binary: bin, version, auth_message };
+  const res = { installed: true, authenticated, binary: bin, version, auth_message, models };
   _agyStatusCache = { at: now, value: res };
   return res;
 }
@@ -214,6 +221,15 @@ class AcpSessionClient {
     this.acpSessionId = newRes?.sessionId;
     if (!this.acpSessionId) {
       throw new Error("ACP session/new did not return a sessionId");
+    }
+    const desiredModel = (process.env.VISIONHARNESS_AGY_MODEL || "").trim();
+    if (desiredModel) {
+      try {
+        await this.request("session/set_model", {
+          sessionId: this.acpSessionId,
+          modelId: desiredModel,
+        });
+      } catch {}
     }
   }
 
