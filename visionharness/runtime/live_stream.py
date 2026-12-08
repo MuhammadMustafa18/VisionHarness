@@ -34,6 +34,7 @@ from visionharness.core.live_state import (
 )
 from visionharness.agent.grounding import ground_scene_with_vlm
 from visionharness.runtime.model_pool import ModelPool, SharedModelHandle
+from visionharness.runtime.annotators import draw_dotted_detections
 from visionharness.runtime.vlm_verifier import verify_alert_frame
 from visionharness.runtime.notifier import (
     dispatch_alert_notifications,
@@ -619,9 +620,7 @@ class LiveCameraWorker:
 
             if self.trace_annotator and detections.tracker_id is not None:
                 annotated = self.trace_annotator.annotate(scene=annotated, detections=detections)
-            if self.box_annotator:
-                annotated = self.box_annotator.annotate(scene=annotated, detections=detections)
-            if self.label_annotator and len(detections) > 0:
+            if len(detections) > 0:
                 labels = []
                 for idx_l in range(len(detections)):
                     cls_name = primary_cls
@@ -631,7 +630,11 @@ class LiveCameraWorker:
                         labels.append(f"{cls_name} #{int(detections.tracker_id[idx_l])}")
                     else:
                         labels.append(cls_name)
-                annotated = self.label_annotator.annotate(scene=annotated, detections=detections, labels=labels)
+                annotated = draw_dotted_detections(
+                    scene=annotated,
+                    detections=detections,
+                    labels=labels,
+                )
 
             # Polygon / Line overlays (red polygon on breach, emerald when clear)
             for pz, (pza_clear, pza_breach) in zip(self.polygon_zones, self.polygon_annotators):

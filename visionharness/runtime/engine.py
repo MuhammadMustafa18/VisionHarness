@@ -18,6 +18,7 @@ import supervision as sv
 from ultralytics import YOLO
 
 from visionharness.core.spec import WorkflowSpec, Point2D
+from visionharness.runtime.annotators import draw_dotted_detections
 
 
 class VideoSource:
@@ -259,15 +260,17 @@ class VisionRuntime:
                         scene=annotated_frame, detections=detections
                     )
 
-                if self.spec.output.draw_bounding_boxes:
-                    annotated_frame = self.box_annotator.annotate(
-                        scene=annotated_frame, detections=detections
+                if (self.spec.output.draw_bounding_boxes or self.spec.output.draw_tracking_ids) and len(detections) > 0:
+                    labels = (
+                        [f"#{int(tid)}" for tid in detections.tracker_id]
+                        if self.spec.output.draw_tracking_ids and detections.tracker_id is not None
+                        else None
                     )
-
-                if self.spec.output.draw_tracking_ids and detections.tracker_id is not None:
-                    labels = [f"#{tid}" for tid in detections.tracker_id]
-                    annotated_frame = self.label_annotator.annotate(
-                        scene=annotated_frame, detections=detections, labels=labels
+                    annotated_frame = draw_dotted_detections(
+                        scene=annotated_frame,
+                        detections=detections,
+                        labels=labels,
+                        draw_boxes=self.spec.output.draw_bounding_boxes,
                     )
 
                 if self.spec.output.draw_counters:
