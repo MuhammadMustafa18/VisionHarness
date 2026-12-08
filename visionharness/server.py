@@ -43,7 +43,7 @@ from visionharness.core.diagram import generate_pipeline_svg
 
 app = FastAPI(title="VisionHarness API", version="0.1.0")
 
-# Enable CORS for Next.js frontend
+# Enable CORS for Next.js frontend & remote VPS clients
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -51,6 +51,39 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _optional_api_token_auth(request: Request, call_next):
+    """When VISIONHARNESS_API_TOKEN is set (e.g. on a remote VPS), require Bearer or ?token= auth."""
+    expected = (os.getenv("VISIONHARNESS_API_TOKEN") or "").strip()
+    if not expected or request.method == "OPTIONS":
+        return await call_next(request)
+
+    path = request.url.path
+    # Allow unauthenticated health probe on /api/status (it never leaks secrets)
+    if path == "/api/status":
+        return await call_next(request)
+
+    if path.startswith("/api/") or path.startswith("/output/") or path.startswith("/uploads/"):
+        import hmac
+
+        auth_header = request.headers.get("authorization") or ""
+        provided = ""
+        if auth_header.lower().startswith("bearer "):
+            provided = auth_header[7:].strip()
+        if not provided:
+            provided = (request.query_params.get("token") or "").strip()
+
+        if not provided or not hmac.compare_digest(provided, expected):
+            from fastapi.responses import JSONResponse
+
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Unauthorized: invalid or missing VISIONHARNESS_API_TOKEN"},
+            )
+
+    return await call_next(request)
 
 # Directories
 # VISIONHARNESS_DATA_DIR lets the desktop build keep all writable state in the
@@ -154,6 +187,7 @@ def status():
         "status": "ready",
         "version": "0.1.0",
         "auth": auth,
+        "auth_required": bool((os.getenv("VISIONHARNESS_API_TOKEN") or "").strip()),
         "hardware": get_system_profile(),
     }
 
