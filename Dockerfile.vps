@@ -1,0 +1,40 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DEBIAN_FRONTEND=noninteractive
+
+# System deps for OpenCV, RTSP/FFmpeg, and Node.js 22 (for Pi / ACP bridge)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    ca-certificates \
+    gnupg \
+    ffmpeg \
+    libglib2.0-0 \
+    libgl1 \
+    libsm6 \
+    libxext6 \
+    && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Install Python dependencies (use headless OpenCV in container to keep image lean)
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Install Pi / ACP bridge Node dependencies
+COPY services/pi-bridge/package*.json ./services/pi-bridge/
+RUN cd services/pi-bridge && npm ci --omit=dev
+
+# Copy application code
+COPY visionharness ./visionharness
+COPY services/pi-bridge ./services/pi-bridge
+
+RUN mkdir -p /data/sessions /data/output /data/uploads /data/workflows /data/models_cache
+
+ENV VISIONHARNESS_DATA_DIR=/data
+EXPOSE 8000 8787
+
+CMD ["uvicorn", "visionharness.server:app", "--host", "0.0.0.0", "--port", "8000"]
