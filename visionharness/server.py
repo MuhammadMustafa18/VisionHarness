@@ -236,6 +236,7 @@ async def upload_video_once(video: UploadFile = File(...)):
 
 class ProviderConfigRequest(BaseModel):
     provider: Optional[str] = None  # "pi" | "antigravity" | "native"
+    antigravity_model: Optional[str] = None
     anthropic_base_url: Optional[str] = None
     anthropic_auth_token: Optional[str] = None
     anthropic_model: Optional[str] = None
@@ -310,7 +311,10 @@ def get_providers_status(refresh: bool = False):
     return {
         "active_provider": active_provider,
         "bridge_online": bridge_online,
-        "antigravity": agy_info,
+        "antigravity": {
+            **agy_info,
+            "selected_model": os.getenv("VISIONHARNESS_AGY_MODEL", ""),
+        },
         "byok": {
             "anthropic_base_url": os.getenv("ANTHROPIC_BASE_URL", ""),
             "anthropic_model": os.getenv("ANTHROPIC_MODEL", ""),
@@ -330,6 +334,8 @@ def save_provider_config(cfg: ProviderConfigRequest):
     updates: Dict[str, str] = {}
     if cfg.provider and cfg.provider.strip().lower() in ("pi", "antigravity", "native"):
         updates["VISIONHARNESS_PROVIDER"] = cfg.provider.strip().lower()
+    if cfg.antigravity_model is not None:
+        updates["VISIONHARNESS_AGY_MODEL"] = cfg.antigravity_model.strip()
     if cfg.anthropic_base_url is not None and cfg.anthropic_base_url.strip():
         updates["ANTHROPIC_BASE_URL"] = cfg.anthropic_base_url.strip()
     if cfg.anthropic_auth_token is not None and cfg.anthropic_auth_token.strip():
