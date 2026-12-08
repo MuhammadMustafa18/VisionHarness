@@ -2889,7 +2889,7 @@ Capabilities:
                         />
                       </div>
                     ) : (
-                    <div className="relative w-full max-w-4xl max-h-[78vh] aspect-[16/9] rounded-2xl overflow-hidden bg-black border border-white/[0.1] shadow-2xl flex items-center justify-center">
+                    <div className="relative w-full max-w-4xl max-h-[78vh] aspect-[16/9] rounded-2xl bg-black border border-white/[0.1] shadow-2xl flex items-center justify-center">
                       <img
                         src={apiUrl(`/api/live/${activeSessionId}/feed?t=${liveFeedNonce}`)}
                         alt="Live Stream Feed"
@@ -2898,10 +2898,10 @@ Capabilities:
                             window.setTimeout(() => setLiveFeedNonce(Date.now()), 1500);
                           }
                         }}
-                        className="w-full h-full object-cover select-none"
+                        className="w-full h-full object-cover select-none rounded-2xl"
                       />
 
-                      {/* Top-Left: Accurate Stream Health Pill (Liquid Glass) */}
+                      {/* Top-Left: Accurate Stream Health Pill (Dark Liquid Glass) */}
                       <div
                         title={
                           liveHealthStatus === "online"
@@ -2910,16 +2910,12 @@ Capabilities:
                             ? `No fresh frame for ${liveFrameAgeSec}s — reconnecting`
                             : "Stream disconnected"
                         }
-                        className={`absolute top-3.5 left-3.5 h-8 px-3 rounded-full flex items-center gap-2 text-xs font-medium select-none backdrop-blur-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_16px_rgba(0,0,0,0.28)] ${
-                          liveHealthStatus === "online"
-                            ? "bg-white/[0.15] border-white/[0.24] text-white"
-                            : "bg-zinc-900/55 border-white/[0.14] text-zinc-200"
-                        }`}
+                        className="absolute top-3.5 left-3.5 h-8 px-3 rounded-full flex items-center gap-2 text-xs font-medium select-none bg-zinc-950/65 backdrop-blur-xl border border-white/[0.16] text-zinc-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_4px_16px_rgba(0,0,0,0.35)]"
                       >
                         <span
                           className={`w-2 h-2 rounded-full ${
                             liveHealthStatus === "online"
-                              ? "bg-[#FF3B30] shadow-[0_0_8px_rgba(255,59,48,0.8)]"
+                              ? "bg-[#FF3B30] shadow-[0_0_8px_rgba(255,59,48,0.85)]"
                               : liveHealthStatus === "reconnecting"
                               ? "bg-amber-400 animate-pulse"
                               : "bg-zinc-500"
@@ -2933,27 +2929,27 @@ Capabilities:
                             : "Offline"}
                         </span>
                         {liveHealthStatus === "online" && liveFps > 0 && (
-                          <span className="text-[11px] font-mono tabular-nums text-white/75">
+                          <span className="text-[11px] font-mono tabular-nums text-zinc-400">
                             {liveFps}fps
                           </span>
                         )}
                       </div>
 
-                      {/* Top-Right: Active Classes Liquid Glass Dropdown (anchored right so button never shifts) */}
-                      <div className="absolute top-3.5 right-3.5 z-20">
+                      {/* Top-Right: Active Classes Dark Liquid Glass Dropdown (anchored right, never clipped) */}
+                      <div className="absolute top-3.5 right-3.5 z-30 flex flex-col items-end">
                         <button
                           type="button"
                           onClick={() => setShowClassDropdown(v => !v)}
-                          className="h-8 px-3 rounded-full bg-white/[0.12] hover:bg-white/[0.18] backdrop-blur-xl border border-white/[0.2] text-xs font-medium text-white flex items-center gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_16px_rgba(0,0,0,0.28)] transition-colors"
+                          className="h-8 px-3 rounded-full bg-zinc-950/65 hover:bg-zinc-950/80 backdrop-blur-xl border border-white/[0.16] text-xs font-medium text-zinc-100 flex items-center gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_4px_16px_rgba(0,0,0,0.35)] transition-colors"
                         >
-                          <Eye className="w-3.5 h-3.5 text-white/85" strokeWidth={1.75} />
+                          <Eye className="w-3.5 h-3.5 text-zinc-300" strokeWidth={1.75} />
                           <span className="max-w-[160px] truncate">
                             {liveDetectorClasses.length <= 2
                               ? liveDetectorClasses.join(", ")
                               : `${liveDetectorClasses.length} classes`}
                           </span>
                           <ChevronDown
-                            className={`w-3.5 h-3.5 text-white/75 transition-transform duration-200 ${
+                            className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-200 ${
                               showClassDropdown ? "rotate-180" : ""
                             }`}
                             strokeWidth={1.75}
@@ -2963,7 +2959,7 @@ Capabilities:
                         {showClassDropdown && (
                           <div
                             onClick={e => e.stopPropagation()}
-                            className="absolute right-0 top-full mt-2 w-64 rounded-2xl p-3 vh-liquid-glass vh-glass-pop space-y-2.5 shadow-2xl"
+                            className="mt-2 w-64 rounded-2xl p-3 vh-liquid-glass vh-glass-pop space-y-2.5 shadow-2xl"
                           >
                             <div className="flex items-center justify-between">
                               <span className="text-[11px] font-medium text-zinc-400">
@@ -3018,7 +3014,7 @@ Capabilities:
                                   value={newClassInput}
                                   onChange={e => setNewClassInput(e.target.value)}
                                   placeholder="Search or add class..."
-                                  className="flex-1 h-7 px-2.5 rounded-lg bg-black/45 border border-white/[0.12] focus:border-white/[0.28] text-xs text-zinc-100 placeholder-zinc-500 outline-none"
+                                  className="flex-1 min-w-0 h-7 px-2.5 rounded-lg bg-[#09090b]/90 border border-white/[0.12] focus:border-white/[0.28] text-xs text-zinc-100 placeholder-zinc-500 outline-none"
                                 />
                                 <button
                                   type="submit"
@@ -3061,9 +3057,9 @@ Capabilities:
                         )}
                       </div>
 
-                      {/* Bottom-Left: Connected Streams Switcher Pill (Liquid Glass) */}
+                      {/* Bottom-Left: Connected Streams Switcher Pill (Dark Liquid Glass) */}
                       <div className="absolute bottom-3.5 left-3.5 z-10 max-w-[calc(100%-2rem)]">
-                        <div className="inline-flex items-center gap-1 p-1 rounded-full bg-zinc-900/45 backdrop-blur-xl border border-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_8px_24px_rgba(0,0,0,0.32)] overflow-x-auto max-w-full">
+                        <div className="inline-flex items-center gap-1 p-1 rounded-full bg-zinc-950/65 backdrop-blur-xl border border-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_8px_24px_rgba(0,0,0,0.35)] overflow-x-auto max-w-full">
                           {(liveWallStreams.length > 0
                             ? liveWallStreams
                             : [
@@ -3088,8 +3084,8 @@ Capabilities:
                                 }}
                                 className={`h-7 px-3.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
                                   isActiveCam
-                                    ? "bg-white/[0.2] border border-white/[0.26] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]"
-                                    : "border border-transparent text-white/75 hover:text-white hover:bg-white/[0.08]"
+                                    ? "bg-white/[0.16] border border-white/[0.22] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]"
+                                    : "border border-transparent text-zinc-300 hover:text-white hover:bg-white/[0.08]"
                                 }`}
                               >
                                 {cam.camera_label || cam.session_id}
@@ -3100,7 +3096,7 @@ Capabilities:
                             type="button"
                             onClick={() => openConnectModal("add")}
                             title="Add another camera stream"
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/[0.14] transition-colors shrink-0"
+                            className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/[0.12] transition-colors shrink-0"
                           >
                             <Plus className="w-3.5 h-3.5" strokeWidth={2} />
                           </button>
