@@ -368,14 +368,24 @@ function buildVisionTools(workspaceRef) {
           "Arm or clear a real-time object detection alert rule on the active live CCTV stream. Whenever a matching COCO class (e.g. 'person', 'car', 'bottle', 'dog') appears, an annotated screenshot is automatically saved and logged to the Alerts tab.",
         promptSnippet: "set_alert_rule: Arm/clear real-time object detection alerts with screenshots on the live stream",
         parameters: Type.Object({
-          action: Type.Optional(Type.Union([Type.Literal("set"), Type.Literal("clear")])),
-          classes: Type.Optional(Type.Array(Type.String(), { description: "COCO class names to alert on, e.g. ['person']" })),
+          action: Type.Optional(
+            Type.Union([
+              Type.Literal("set"),
+              Type.Literal("add"),
+              Type.Literal("remove"),
+              Type.Literal("list"),
+              Type.Literal("clear"),
+            ])
+          ),
+          rule_id: Type.Optional(Type.String({ description: "Rule ID (required for action='remove')" })),
+          classes: Type.Optional(Type.Array(Type.String(), { description: "Class names to alert on, e.g. ['person']" })),
           cooldown_sec: Type.Optional(Type.Number({ description: "Minimum seconds between alerts (default 10)" })),
           min_confidence: Type.Optional(Type.Number({ description: "Minimum detection confidence 0.1-0.99 (default 0.55)" })),
           min_consecutive_frames: Type.Optional(Type.Number({ description: "Consecutive frames required before firing alert (default 3)" })),
-          min_duration_sec: Type.Optional(Type.Number({ description: "Minimum seconds the object must stay continuously visible before alerting (e.g. 10 for 'stays for 10s')" })),
+          min_duration_sec: Type.Optional(Type.Number({ description: "Per-track dwell time in seconds an individual tracked object must stay visible/in-zone before alerting" })),
           max_alerts: Type.Optional(Type.Number({ description: "Optional max number of alerts to fire before auto-disarming (e.g. 5 for 'first 5 people')" })),
           zone_only: Type.Optional(Type.Boolean({ description: "If true, only trigger alerts for detections inside the drawn polygon zone(s)" })),
+          zone_name: Type.Optional(Type.String({ description: "Bind rule to a specific named polygon zone (e.g. 'entrance', 'server_room')" })),
           line_trigger: Type.Optional(
             Type.Union([Type.Literal("in"), Type.Literal("out"), Type.Literal("both")], {
               description: "Trigger alerts on line crossings ('in', 'out', or 'both')",
@@ -392,6 +402,8 @@ function buildVisionTools(workspaceRef) {
               { description: "Optional daily active window (supports overnight wrap-around)" }
             )
           ),
+          verify_prompt: Type.Optional(Type.String({ description: "Optional two-stage VLM verification question to suppress false positives before firing" })),
+          record_clip: Type.Optional(Type.Boolean({ description: "Record a pre+post event MP4 clip alongside the snapshot (default true)" })),
           label: Type.Optional(Type.String({ description: "Human-readable rule label" })),
           session_id: Type.Optional(Type.String({ description: "Optional live stream session ID" })),
         }),
