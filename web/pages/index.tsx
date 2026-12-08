@@ -2122,7 +2122,7 @@ Capabilities:
           >
             <div data-tauri-drag-region className="flex items-center gap-3 min-w-0">
               <div className="w-7 h-7 rounded-lg bg-white/[0.08] border border-white/[0.1] flex items-center justify-center shrink-0 pointer-events-none">
-                <Activity className="w-4 h-4 text-zinc-200" strokeWidth={1.75} />
+                <Activity className={`w-4 h-4 ${theme === "light" ? "text-[#007AFF]" : "text-[#0A84FF]"}`} strokeWidth={1.75} />
               </div>
               {!sidebarCollapsed && (
                 <span className="text-[14px] font-medium tracking-[-0.01em] text-zinc-100 truncate pointer-events-none">
@@ -2152,7 +2152,7 @@ Capabilities:
               }`}
               title="Workspace"
             >
-              <Cctv className="w-4 h-4 shrink-0 text-zinc-400" strokeWidth={1.6} />
+              <Cctv className={`w-4 h-4 shrink-0 ${theme === "light" ? "text-[#007AFF]" : "text-[#0A84FF]"}`} strokeWidth={1.6} />
               {!sidebarCollapsed && <span className="truncate">Workspace</span>}
             </button>
 
@@ -2170,7 +2170,7 @@ Capabilities:
               }`}
               title="Multi-camera live wall"
             >
-              <Layers className="w-4 h-4 shrink-0 text-zinc-400" strokeWidth={1.6} />
+              <Layers className={`w-4 h-4 shrink-0 ${theme === "light" ? "text-[#007AFF]" : "text-[#0A84FF]"}`} strokeWidth={1.6} />
               {!sidebarCollapsed && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Live wall</span>
@@ -2199,7 +2199,7 @@ Capabilities:
               title="Alerts & Notifications"
             >
               <div className="relative shrink-0">
-                <Bell className="w-4 h-4 text-zinc-400" strokeWidth={1.6} />
+                <Bell className={`w-4 h-4 ${theme === "light" ? "text-[#007AFF]" : "text-[#0A84FF]"}`} strokeWidth={1.6} />
                 <span className={`absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full ${waConnected ? "bg-emerald-400" : "bg-zinc-600"}`} />
               </div>
               {!sidebarCollapsed && (
@@ -2228,9 +2228,9 @@ Capabilities:
             title={theme === "dark" ? "Switch to iOS Light theme" : "Switch to Graphite Dark theme"}
           >
             {theme === "dark" ? (
-              <Sun className="w-4 h-4 shrink-0 text-zinc-500" strokeWidth={1.6} />
+              <Sun className="w-4 h-4 shrink-0 text-[#0A84FF]" strokeWidth={1.6} />
             ) : (
-              <Moon className="w-4 h-4 shrink-0 text-zinc-500" strokeWidth={1.6} />
+              <Moon className="w-4 h-4 shrink-0 text-[#007AFF]" strokeWidth={1.6} />
             )}
             {!sidebarCollapsed && (
               <div className="flex items-center justify-between flex-1 min-w-0">
@@ -2258,7 +2258,7 @@ Capabilities:
             className="w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition-colors text-left"
             title="Server (Local / 24/7 VPS) & Agent Provider"
           >
-            <Settings className="w-4 h-4 shrink-0 text-zinc-500" strokeWidth={1.6} />
+            <Settings className={`w-4 h-4 shrink-0 ${theme === "light" ? "text-[#007AFF]" : "text-[#0A84FF]"}`} strokeWidth={1.6} />
             {!sidebarCollapsed && (
               <div className="flex items-center justify-between flex-1 min-w-0 gap-1">
                 <span className="truncate">Settings</span>
@@ -2288,7 +2288,7 @@ Capabilities:
             className="w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.04] transition-colors text-left"
             title="Clear chat"
           >
-            <Trash className="w-4 h-4 shrink-0 text-zinc-500" strokeWidth={1.6} />
+            <Trash className={`w-4 h-4 shrink-0 ${theme === "light" ? "text-[#007AFF]" : "text-[#0A84FF]"}`} strokeWidth={1.6} />
             {!sidebarCollapsed && <span>Clear chat</span>}
           </button>
 
@@ -2297,7 +2297,7 @@ Capabilities:
             className="w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.04] transition-colors text-left"
             title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            <PanelLeftClose className={`w-4 h-4 shrink-0 text-zinc-500 transition-transform ${sidebarCollapsed ? "rotate-180" : ""}`} strokeWidth={1.6} />
+            <PanelLeftClose className={`w-4 h-4 shrink-0 ${theme === "light" ? "text-[#007AFF]" : "text-[#0A84FF]"} transition-transform ${sidebarCollapsed ? "rotate-180" : ""}`} strokeWidth={1.6} />
             {!sidebarCollapsed && <span>Collapse</span>}
           </button>
         </div>
