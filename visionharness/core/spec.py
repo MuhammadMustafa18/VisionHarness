@@ -4,9 +4,9 @@ from pydantic import BaseModel, Field
 
 
 class DetectorConfig(BaseModel):
-    model: str = Field(default="yolov8n.pt", description="Model weights or architecture")
+    model: str = Field(default="yolo11n.pt", description="Model weights or architecture")
     classes: List[str] = Field(default_factory=lambda: ["person"], description="Target class names to filter")
-    confidence: float = Field(default=0.35, description="Confidence score threshold")
+    confidence: float = Field(default=0.25, description="Confidence score threshold")
 
 
 class TrackerConfig(BaseModel):
