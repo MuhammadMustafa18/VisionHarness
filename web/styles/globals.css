@@ -281,6 +281,7 @@ body {
 [data-theme="light"] .bg-\[\#101014\],
 [data-theme="light"] .bg-\[\#111115\],
 [data-theme="light"] .bg-\[\#121216\],
+[data-theme="light"] .bg-\[\#141418\],
 [data-theme="light"] .bg-zinc-950 {
   background-color: #ffffff !important;
 }
@@ -311,6 +312,9 @@ body {
 [data-theme="light"] .border-white\/\[0\.14\],
 [data-theme="light"] .border-white\/\[0\.16\] {
   border-color: rgba(0, 0, 0, 0.09) !important;
+}
+[data-theme="light"] .focus-within\:border-white\/\[0\.22\]:focus-within {
+  border-color: rgba(0, 0, 0, 0.22) !important;
 }
 [data-theme="light"] .text-zinc-100,
 [data-theme="light"] .text-zinc-200 {

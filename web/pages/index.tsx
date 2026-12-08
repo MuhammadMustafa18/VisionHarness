@@ -2303,8 +2303,8 @@ Capabilities:
         </div>
       </aside>
 
-      {/* Main Center Canvas (Minimalist Charcoal Black) */}
-      <main className="flex-1 flex flex-col bg-[var(--bg-app)] overflow-hidden">
+      {/* Main Center Canvas (Minimalist Charcoal Black / Solid White in Light Mode) */}
+      <main className="flex-1 flex flex-col bg-[#09090b] overflow-hidden">
         
         {/* Top Minimal Header / Custom Frameless Titlebar (t3code style) */}
         <header
