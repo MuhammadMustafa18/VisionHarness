@@ -51,7 +51,11 @@ import {
   QrCode,
   Paperclip,
   X,
-  Square
+  Square,
+  Loader2,
+  AlertCircle,
+  AlertTriangle,
+  ChevronDown
 } from "lucide-react";
 
 interface WorkflowSession {
@@ -64,10 +68,114 @@ interface WorkflowSession {
 }
 
 interface ToolCall {
+  id?: string;
   name: string;
   args: any;
   output?: any;
   status: "calling" | "completed" | "error";
+  startedAt?: number;
+  durationMs?: number;
+}
+
+function formatToolSummary(tc: ToolCall): { title: string; detail: string; warnings?: string[] } {
+  const args = tc.args || {};
+  const out = tc.output || {};
+  const warnings: string[] = Array.isArray(out?.compatibility?.warnings)
+    ? out.compatibility.warnings
+    : [];
+
+  if (tc.status === "calling") {
+    switch (tc.name) {
+      case "search_hf_models":
+        return { title: "Searching Hugging Face models", detail: args.query ? `query: "${args.query}"` : "searching..." };
+      case "load_custom_model":
+        return {
+          title: args.mode === "yolo_world" ? "Loading YOLO-World model" : "Downloading & loading model",
+          detail: args.repo_id || args.local_path || (Array.isArray(args.classes) ? args.classes.join(", ") : "preparing..."),
+        };
+      case "manage_live_stream":
+        return { title: "Live stream", detail: args.action ? `action: ${args.action}` : "checking..." };
+      case "set_alert_rule":
+        return {
+          title: "Arming alert rule",
+          detail: Array.isArray(args.classes) ? args.classes.join(", ") : args.object_class || "configuring...",
+        };
+      case "discover_cameras":
+        return { title: "Scanning network for cameras", detail: "ONVIF + LAN probe..." };
+      case "connect_camera_auto":
+        return { title: "Connecting camera", detail: args.ip || args.url || "auto-probing..." };
+      case "run_pipeline":
+        return { title: "Running vision pipeline", detail: args.video_path || "processing..." };
+      default:
+        return { title: tc.name.replace(/_/g, " "), detail: "running..." };
+    }
+  }
+
+  if (tc.status === "error" || out?.error || out?.status === "error" || out?.status === "incompatible") {
+    return {
+      title: tc.name.replace(/_/g, " "),
+      detail: String(out?.error || out?.message || "Failed"),
+      warnings,
+    };
+  }
+
+  switch (tc.name) {
+    case "search_hf_models": {
+      const models = Array.isArray(out.models) ? out.models : [];
+      const top = models[0]?.repo_id;
+      const dev = out.system_profile?.device_name;
+      return {
+        title: `Found ${models.length} Hugging Face model${models.length === 1 ? "" : "s"}`,
+        detail: [top ? `top: ${top}` : "none found", dev ? `device: ${dev}` : ""].filter(Boolean).join(" · "),
+        warnings,
+      };
+    }
+    case "load_custom_model": {
+      const dl = out.download || {};
+      const modelLabel = dl.repo_id || out.model || args.repo_id || "model";
+      const sizeStr = dl.size_mb ? `${dl.size_mb} MB` : "";
+      const cacheStr = dl.status === "cached" ? "cached" : dl.status === "downloaded" ? "downloaded" : "";
+      const classesStr = Array.isArray(out.model_class_names) && out.model_class_names.length
+        ? `classes: ${out.model_class_names.slice(0, 4).join(", ")}`
+        : Array.isArray(out.classes) && out.classes.length
+        ? `classes: ${out.classes.slice(0, 4).join(", ")}`
+        : "";
+      return {
+        title: `Loaded ${modelLabel}`,
+        detail: [sizeStr, cacheStr, classesStr].filter(Boolean).join(" · ") || out.message || "ready",
+        warnings,
+      };
+    }
+    case "manage_live_stream": {
+      const action = args.action || out.status || "updated";
+      const extra = out.model ? `model: ${out.model}` : out.message || "";
+      return {
+        title: `Live stream · ${action}`,
+        detail: extra || (out.is_connected ? "stream active" : "ok"),
+        warnings,
+      };
+    }
+    case "set_alert_rule": {
+      const cls = out.rule?.classes?.join(", ") || (Array.isArray(args.classes) ? args.classes.join(", ") : "");
+      return {
+        title: "Alert rule armed",
+        detail: cls ? `watching: ${cls}` : out.message || "active",
+        warnings,
+      };
+    }
+    default: {
+      const summary =
+        out.message ||
+        (typeof out.count === "number" ? `${out.count} item(s)` : "") ||
+        out.status ||
+        "done";
+      return {
+        title: tc.name.replace(/_/g, " "),
+        detail: String(summary),
+        warnings,
+      };
+    }
+  }
 }
 
 interface Message {
@@ -969,10 +1077,15 @@ Capabilities:
                 )
               );
             } else if (chunk.type === "tool_call") {
+              if (accumulatedText && !accumulatedText.endsWith("\n\n")) {
+                accumulatedText += accumulatedText.endsWith("\n") ? "\n" : "\n\n";
+              }
               const newTc: ToolCall = {
+                id: chunk.id || `${chunk.name}_${Date.now()}_${activeToolCalls.length}`,
                 name: chunk.name,
                 args: chunk.input,
-                status: "calling"
+                status: "calling",
+                startedAt: Date.now(),
               };
               activeToolCalls = [...activeToolCalls, newTc];
               setMessages(prev =>
@@ -981,11 +1094,35 @@ Capabilities:
                 )
               );
             } else if (chunk.type === "tool_result") {
-              activeToolCalls = activeToolCalls.map(tc =>
-                tc.name === chunk.name
-                  ? { ...tc, output: chunk.output, status: "completed" }
-                  : tc
+              const isErr = Boolean(
+                chunk.output &&
+                (chunk.output.error || chunk.output.status === "error" || chunk.output.status === "incompatible")
               );
+              let matched = false;
+              activeToolCalls = activeToolCalls.map(tc => {
+                if (!matched && tc.name === chunk.name && tc.status === "calling") {
+                  matched = true;
+                  return {
+                    ...tc,
+                    output: chunk.output,
+                    status: isErr ? "error" : "completed",
+                    durationMs: tc.startedAt ? Date.now() - tc.startedAt : undefined,
+                  };
+                }
+                return tc;
+              });
+              if (!matched) {
+                activeToolCalls = activeToolCalls.map(tc =>
+                  tc.name === chunk.name
+                    ? {
+                        ...tc,
+                        output: chunk.output,
+                        status: isErr ? "error" : "completed",
+                        durationMs: tc.startedAt ? Date.now() - tc.startedAt : undefined,
+                      }
+                    : tc
+                );
+              }
 
               // If tool produced stats or grounded geometry, update workspace and message
               if (chunk.output && (chunk.output.zones || chunk.output.lines)) {
@@ -1633,7 +1770,7 @@ Capabilities:
         <div className="p-3 border-t border-zinc-900/90 space-y-1 shrink-0">
           <button
             onClick={async () => {
-              if (confirm("Clear local chat history and reset Pi memory?")) {
+              if (confirm("Clear local chat history and reset agent memory?")) {
                 setMessages([]);
                 try {
                   await fetch(`http://localhost:8000/api/sessions/${activeSessionId}/reset`, { method: "POST" });
@@ -1763,7 +1900,7 @@ Capabilities:
                   if (filtered.length === 0) {
                     return (
                       <div className="rounded-2xl border border-zinc-800 bg-[#121316] p-8 text-center text-xs text-zinc-500">
-                        No alerts logged yet. Ask Pi in chat: <span className="text-zinc-300 font-mono">&quot;alert me whenever a person appears with a screenshot&quot;</span>
+                        No alerts logged yet. Ask the agent in chat: <span className="text-zinc-300 font-mono">&quot;alert me whenever a person appears with a screenshot&quot;</span>
                       </div>
                     );
                   }
@@ -2050,7 +2187,6 @@ Capabilities:
                         <span>LIVE</span>
                       </div>
                       <span className="text-xs font-semibold text-zinc-100 tracking-wide">{liveCameraLabel}</span>
-                      <span className="text-[11px] font-mono text-zinc-400">· {liveFps} FPS</span>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -2140,30 +2276,6 @@ Capabilities:
                         }}
                         className="w-full h-full object-cover select-none"
                       />
-                      <div className="absolute top-4 left-4 p-3 rounded-xl bg-black/80 backdrop-blur-md border border-zinc-700/80 min-w-[200px] space-y-1.5 shadow-2xl pointer-events-none select-none">
-                        <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-300 font-semibold flex items-center gap-1.5 pb-1 border-b border-zinc-800">
-                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                          Live Telemetry
-                        </div>
-                        <div className="flex items-center justify-between text-xs font-mono">
-                          <span className="text-zinc-400">Footfall</span>
-                          <span className="text-white font-bold">{liveZoneFootfall}</span>
-                        </div>
-                        <div className="flex items-center justify-between text-xs font-mono">
-                          <span className="text-zinc-400">Inside</span>
-                          <span className="text-zinc-100 font-bold">{liveCurrentInside}</span>
-                        </div>
-                        <div className="flex items-center justify-between text-xs font-mono">
-                          <span className="text-zinc-400">Tracks</span>
-                          <span className="text-zinc-200 font-bold">{liveActiveTracks}</span>
-                        </div>
-                        {(liveInCount > 0 || liveOutCount > 0 || (workspaceState.spec?.lines?.length ?? 0) > 0) && (
-                          <div className="flex items-center justify-between text-xs font-mono pt-1 border-t border-zinc-800">
-                            <span className="text-zinc-400">Line In / Out</span>
-                            <span className="text-emerald-400 font-bold">{liveInCount} / {liveOutCount}</span>
-                          </div>
-                        )}
-                      </div>
                     </div>
                     )}
                   </div>
@@ -2265,7 +2377,7 @@ Capabilities:
               <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
                 {messages.length === 0 ? (
                   <div className="h-full flex flex-col items-center justify-center text-center px-4 text-zinc-500 space-y-2">
-                    <p className="text-xs text-zinc-400">Ask Pi to connect a CCTV stream, inspect a video, or set up tracking.</p>
+                    <p className="text-xs text-zinc-400">Ask VisionHarness to connect a CCTV stream, share a browser tab, or set up tracking.</p>
                   </div>
                 ) : (
                   messages.map(msg => (
@@ -2276,17 +2388,114 @@ Capabilities:
                       }`}
                     >
                       {msg.toolCalls && msg.toolCalls.length > 0 && (
-                        <div className="flex flex-wrap gap-1 max-w-[92%]">
-                          {msg.toolCalls.map((tc: any) => (
-                            <span
-                              key={tc.id}
-                              className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-zinc-800 border border-zinc-700/70 text-zinc-400"
-                            >
-                              {tc.name} · {tc.status}
-                            </span>
-                          ))}
+                        <div className="flex flex-col gap-1.5 w-full max-w-[94%]">
+                          {msg.toolCalls.map((tc: ToolCall, idx: number) => {
+                            const tcKey = tc.id || `${msg.id}_${tc.name}_${idx}`;
+                            const isExpanded = Boolean(expandedToolCalls[tcKey]);
+                            const summary = formatToolSummary(tc);
+                            const durationLabel =
+                              typeof tc.durationMs === "number"
+                                ? tc.durationMs >= 1000
+                                  ? `${(tc.durationMs / 1000).toFixed(1)}s`
+                                  : `${tc.durationMs}ms`
+                                : null;
+                            return (
+                              <div
+                                key={tcKey}
+                                className={`rounded-xl border text-xs overflow-hidden transition-colors ${
+                                  tc.status === "error"
+                                    ? "bg-red-950/30 border-red-800/60"
+                                    : tc.status === "calling"
+                                    ? "bg-zinc-900/90 border-zinc-700/80"
+                                    : "bg-zinc-900/70 border-zinc-800/90"
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedToolCalls(prev => ({
+                                      ...prev,
+                                      [tcKey]: !prev[tcKey],
+                                    }))
+                                  }
+                                  className="w-full px-2.5 py-2 flex items-start gap-2 text-left hover:bg-zinc-800/40 transition-colors"
+                                >
+                                  <span className="mt-0.5 shrink-0">
+                                    {tc.status === "calling" ? (
+                                      <Loader2 className="w-3.5 h-3.5 text-zinc-300 animate-spin" />
+                                    ) : tc.status === "error" ? (
+                                      <AlertCircle className="w-3.5 h-3.5 text-red-400" />
+                                    ) : (
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                                    )}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-medium text-zinc-200 truncate">
+                                        {summary.title}
+                                      </span>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        {durationLabel && (
+                                          <span className="text-[10px] font-mono text-zinc-500">
+                                            {durationLabel}
+                                          </span>
+                                        )}
+                                        {isExpanded ? (
+                                          <ChevronDown className="w-3 h-3 text-zinc-500" />
+                                        ) : (
+                                          <ChevronRight className="w-3 h-3 text-zinc-500" />
+                                        )}
+                                      </div>
+                                    </div>
+                                    {summary.detail && (
+                                      <div
+                                        className={`text-[11px] font-mono truncate mt-0.5 ${
+                                          tc.status === "error" ? "text-red-300" : "text-zinc-400"
+                                        }`}
+                                      >
+                                        {summary.detail}
+                                      </div>
+                                    )}
+                                    {summary.warnings && summary.warnings.length > 0 && (
+                                      <div className="mt-1 flex items-start gap-1 text-[10px] text-amber-300/90">
+                                        <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                                        <span>{summary.warnings[0]}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                </button>
+                                {isExpanded && (
+                                  <div className="px-2.5 pb-2.5 pt-1.5 border-t border-zinc-800/80 bg-black/40 space-y-2 font-mono text-[10px]">
+                                    {tc.args && Object.keys(tc.args).length > 0 && (
+                                      <div>
+                                        <div className="text-zinc-500 uppercase tracking-wider mb-0.5">
+                                          Input ({tc.name})
+                                        </div>
+                                        <pre className="text-zinc-300 whitespace-pre-wrap break-all max-h-32 overflow-y-auto bg-zinc-950/80 p-1.5 rounded-md border border-zinc-800/80">
+                                          {JSON.stringify(tc.args, null, 2)}
+                                        </pre>
+                                      </div>
+                                    )}
+                                    {tc.output !== undefined && (
+                                      <div>
+                                        <div className="text-zinc-500 uppercase tracking-wider mb-0.5">
+                                          Output
+                                        </div>
+                                        <pre className="text-zinc-300 whitespace-pre-wrap break-all max-h-48 overflow-y-auto bg-zinc-950/80 p-1.5 rounded-md border border-zinc-800/80">
+                                          {typeof tc.output === "string"
+                                            ? tc.output
+                                            : JSON.stringify(tc.output, null, 2)}
+                                        </pre>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
+                      {(msg.text || msg.sender === "user") && (
                       <div
                         className={`rounded-2xl px-3.5 py-2.5 text-sm max-w-[92%] leading-relaxed selection:bg-blue-500/40 selection:text-white ${
                           msg.sender === "user"
@@ -2298,6 +2507,7 @@ Capabilities:
                           {msg.text}
                         </ReactMarkdown>
                       </div>
+                      )}
                       <span className="text-[10px] font-mono text-zinc-500 px-1">
                         {msg.timestamp}
                       </span>
