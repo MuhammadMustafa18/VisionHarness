@@ -72,6 +72,7 @@ outputs/
 web/src-tauri/target/
 web/src-tauri/gen/
 web/src-tauri/binaries/
+web/src-tauri/resources/
 
 # Testing & Logs
 .pytest_cache/
