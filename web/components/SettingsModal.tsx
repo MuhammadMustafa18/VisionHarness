@@ -32,6 +32,8 @@ export interface SettingsModalProps {
   activeProvider: "pi" | "antigravity" | "native";
   setActiveProvider: (p: "pi" | "antigravity" | "native") => void;
   providerInfo: any;
+  cfgAgyModel: string;
+  setCfgAgyModel: (v: string) => void;
   cfgAnthropicBase: string;
   setCfgAnthropicBase: (v: string) => void;
   cfgAnthropicKey: string;
@@ -76,6 +78,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   activeProvider,
   setActiveProvider,
   providerInfo,
+  cfgAgyModel,
+  setCfgAgyModel,
   cfgAnthropicBase,
   setCfgAnthropicBase,
   cfgAnthropicKey,
@@ -458,6 +462,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         {/* Runtime Key-Value Rows */}
                         <div className="space-y-4">
                           <div className="text-xs font-medium text-zinc-300">Runtime</div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-[1fr_240px] gap-3 items-center">
+                            <div>
+                              <div className="text-xs font-medium text-zinc-200">Model</div>
+                              <div className="text-[11px] text-zinc-500 mt-0.5">
+                                Choose which Antigravity model powers ACP turns
+                              </div>
+                            </div>
+                            <select
+                              value={cfgAgyModel}
+                              onChange={(e) => setCfgAgyModel(e.target.value)}
+                              style={{ colorScheme: "dark" }}
+                              className="h-8 px-2.5 rounded-lg bg-[#09090b] border border-white/[0.09] focus:border-white/[0.24] text-xs font-mono text-zinc-200 outline-none cursor-pointer"
+                            >
+                              <option value="" className="bg-[#111115] text-zinc-200">
+                                Default (agy active model)
+                              </option>
+                              {(providerInfo?.antigravity?.models || []).map((m: any) => (
+                                <option key={m.id} value={m.id} className="bg-[#111115] text-zinc-100">
+                                  {m.name || m.id}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-[1fr_240px] gap-3 items-center">
                             <div>

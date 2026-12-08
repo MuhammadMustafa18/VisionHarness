@@ -440,6 +440,7 @@ export default function VisionHarnessApp() {
   const [showProviderModal, setShowProviderModal] = useState(false);
   const [activeProvider, setActiveProvider] = useState<"pi" | "antigravity" | "native">("pi");
   const [providerInfo, setProviderInfo] = useState<any>(null);
+  const [cfgAgyModel, setCfgAgyModel] = useState("");
   const [cfgAnthropicBase, setCfgAnthropicBase] = useState("");
   const [cfgAnthropicKey, setCfgAnthropicKey] = useState("");
   const [cfgAnthropicModel, setCfgAnthropicModel] = useState("");
@@ -509,6 +510,9 @@ export default function VisionHarnessApp() {
       if (p === "pi" || p === "antigravity" || p === "native") {
         setActiveProvider(p);
       }
+      if (data.antigravity?.selected_model !== undefined) {
+        setCfgAgyModel(data.antigravity.selected_model || "");
+      }
       if (data.byok) {
         setCfgAnthropicBase(data.byok.anthropic_base_url || "");
         setCfgAnthropicModel(data.byok.anthropic_model || "");
@@ -530,6 +534,7 @@ export default function VisionHarnessApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           provider: target,
+          antigravity_model: cfgAgyModel,
           anthropic_base_url: cfgAnthropicBase || undefined,
           anthropic_auth_token: cfgAnthropicKey || undefined,
           anthropic_model: cfgAnthropicModel || undefined,
@@ -3107,6 +3112,8 @@ Capabilities:
         activeProvider={activeProvider}
         setActiveProvider={setActiveProvider}
         providerInfo={providerInfo}
+        cfgAgyModel={cfgAgyModel}
+        setCfgAgyModel={setCfgAgyModel}
         cfgAnthropicBase={cfgAnthropicBase}
         setCfgAnthropicBase={setCfgAnthropicBase}
         cfgAnthropicKey={cfgAnthropicKey}
