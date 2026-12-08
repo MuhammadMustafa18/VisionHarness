@@ -521,14 +521,16 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
 
               return (
                 <g key={zIdx}>
-                  {/* Semi-transparent fill */}
+                  {/* Simple bluish dotted outline (no internal fill) */}
                   <polygon
                     points={pointsStr}
-                    fill="#10b981"
-                    fillOpacity={isEditing ? 0.35 : 0.22}
-                    stroke="#10b981"
-                    strokeWidth={isEditing ? 2.4 : 1.8}
+                    fill="none"
+                    stroke="#60A5FA"
+                    strokeWidth={1.5}
+                    strokeDasharray="4 4"
+                    strokeLinecap="round"
                     strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
                     className="pointer-events-none"
                   />
 
@@ -544,42 +546,13 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
                           x2={nextPt.x * 100}
                           y2={nextPt.y * 100}
                           stroke="transparent"
-                          strokeWidth="8"
-                          className="cursor-copy hover:stroke-white/50 transition-colors pointer-events-auto"
+                          strokeWidth="12"
+                          vectorEffect="non-scaling-stroke"
+                          className="cursor-copy hover:stroke-white/40 transition-colors pointer-events-auto"
                           onClick={e => handleAddVertex(e, zIdx, pIdx)}
                         />
                       );
                     })}
-
-                  {/* Vertices handles with generous transparent hit-box */}
-                  {poly.map((pt, pIdx) => (
-                    <g key={`v-group-${pIdx}`} className={isEditing ? "pointer-events-auto" : "pointer-events-none"}>
-                      {/* Generous invisible target to make clicking/touch effortless */}
-                      {isEditing && (
-                        <circle
-                          cx={pt.x * 100}
-                          cy={pt.y * 100}
-                          r={8}
-                          fill="transparent"
-                          className="cursor-grab active:cursor-grabbing pointer-events-auto"
-                          onPointerDown={e => handlePointerDown(e, { type: "vertex", zoneIdx: zIdx, pointIdx: pIdx })}
-                          onDoubleClick={e => handleDeleteVertex(e, zIdx, pIdx)}
-                        />
-                      )}
-                      {/* Visible styled handle */}
-                      <circle
-                        cx={pt.x * 100}
-                        cy={pt.y * 100}
-                        r={isEditing ? 3.2 : 1.4}
-                        fill="#ffffff"
-                        stroke="#10b981"
-                        strokeWidth={isEditing ? 1.8 : 0.8}
-                        className={`pointer-events-none drop-shadow-md transition-transform ${
-                          isEditing ? "ring-2 ring-emerald-400" : ""
-                        }`}
-                      />
-                    </g>
-                  ))}
                 </g>
               );
             })}
@@ -587,67 +560,57 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
           {/* 2. Line Crossing Mode */}
           {mode === "line" && (
             <g>
-              {/* Background Glow */}
               <line
                 x1={activeLine.start.x * 100}
                 y1={activeLine.start.y * 100}
                 x2={activeLine.end.x * 100}
                 y2={activeLine.end.y * 100}
-                stroke="#f59e0b"
-                strokeWidth={isEditing ? 3.5 : 2.5}
-                strokeDasharray="4 2"
+                stroke="#60A5FA"
+                strokeWidth={1.5}
+                strokeDasharray="4 4"
                 strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
                 className="pointer-events-none"
               />
-
-              {/* Start Handle */}
-              <g className={isEditing ? "pointer-events-auto" : "pointer-events-none"}>
-                {isEditing && (
-                  <circle
-                    cx={activeLine.start.x * 100}
-                    cy={activeLine.start.y * 100}
-                    r={9}
-                    fill="transparent"
-                    className="cursor-grab active:cursor-grabbing pointer-events-auto"
-                    onPointerDown={e => handlePointerDown(e, { type: "line-endpoint", endpoint: "start" })}
-                  />
-                )}
-                <circle
-                  cx={activeLine.start.x * 100}
-                  cy={activeLine.start.y * 100}
-                  r={isEditing ? 3.6 : 1.8}
-                  fill="#ffffff"
-                  stroke="#f59e0b"
-                  strokeWidth={2}
-                  className="pointer-events-none drop-shadow-md"
-                />
-              </g>
-
-              {/* End Handle */}
-              <g className={isEditing ? "pointer-events-auto" : "pointer-events-none"}>
-                {isEditing && (
-                  <circle
-                    cx={activeLine.end.x * 100}
-                    cy={activeLine.end.y * 100}
-                    r={9}
-                    fill="transparent"
-                    className="cursor-grab active:cursor-grabbing pointer-events-auto"
-                    onPointerDown={e => handlePointerDown(e, { type: "line-endpoint", endpoint: "end" })}
-                  />
-                )}
-                <circle
-                  cx={activeLine.end.x * 100}
-                  cy={activeLine.end.y * 100}
-                  r={isEditing ? 3.6 : 1.8}
-                  fill="#ffffff"
-                  stroke="#f59e0b"
-                  strokeWidth={2}
-                  className="pointer-events-none drop-shadow-md"
-                />
-              </g>
             </g>
           )}
         </svg>
+
+        {/* Crisp non-stretched circular vertex handles */}
+        {isEditing && mode === "polygon" &&
+          zones.map((zone, zIdx) =>
+            (zone.polygon || []).map((pt, pIdx) => (
+              <div
+                key={`v-handle-${zIdx}-${pIdx}`}
+                style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
+                className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center cursor-grab active:cursor-grabbing z-10"
+                onPointerDown={e => handlePointerDown(e, { type: "vertex", zoneIdx: zIdx, pointIdx: pIdx })}
+                onDoubleClick={e => handleDeleteVertex(e, zIdx, pIdx)}
+                title="Drag to move · Double-click to remove"
+              >
+                <div className="w-2.5 h-2.5 rounded-full bg-white border-[1.5px] border-[#0A84FF] shadow" />
+              </div>
+            ))
+          )}
+
+        {isEditing && mode === "line" && (
+          <>
+            {(["start", "end"] as const).map(ep => {
+              const pt = ep === "start" ? activeLine.start : activeLine.end;
+              return (
+                <div
+                  key={`line-handle-${ep}`}
+                  style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center cursor-grab active:cursor-grabbing z-10"
+                  onPointerDown={e => handlePointerDown(e, { type: "line-endpoint", endpoint: ep })}
+                  title={`Drag ${ep} point`}
+                >
+                  <div className="w-2.5 h-2.5 rounded-full bg-white border-[1.5px] border-[#0A84FF] shadow" />
+                </div>
+              );
+            })}
+          </>
+        )}
 
         {/* Live Pill Badge on Top Left */}
         <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/80 backdrop-blur-sm text-[10px] font-mono font-medium flex items-center gap-1.5 border border-white/10 pointer-events-none z-20">
