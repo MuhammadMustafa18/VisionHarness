@@ -446,6 +446,25 @@ export default function VisionHarnessApp() {
   const [showLiveGeometryEditor, setShowLiveGeometryEditor] = useState(false);
   const [isTabSharing, setIsTabSharing] = useState(false);
   const [liveFeedNonce, setLiveFeedNonce] = useState(0);
+  useEffect(() => {
+    const saved = typeof window !== "undefined" ? window.localStorage.getItem("visionharness_theme") : null;
+    const initial: "dark" | "light" = saved === "light" ? "light" : "dark";
+    setTheme(initial);
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-theme", initial);
+    }
+  }, []);
+
+  const handleChangeTheme = (next: "dark" | "light") => {
+    setTheme(next);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("visionharness_theme", next);
+    }
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-theme", next);
+    }
+  };
+
   const [isDesktopApp, setIsDesktopApp] = useState(false);
 
   useEffect(() => {
@@ -2188,6 +2207,26 @@ Capabilities:
         {/* Bottom Actions: Settings, Clear & Collapse */}
         <div className="p-2 border-t border-white/[0.06] space-y-0.5 shrink-0">
           <button
+            onClick={() => handleChangeTheme(theme === "dark" ? "light" : "dark")}
+            className="w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition-colors text-left"
+            title={theme === "dark" ? "Switch to iOS Light theme" : "Switch to Graphite Dark theme"}
+          >
+            {theme === "dark" ? (
+              <Sun className="w-4 h-4 shrink-0 text-zinc-500" strokeWidth={1.6} />
+            ) : (
+              <Moon className="w-4 h-4 shrink-0 text-zinc-500" strokeWidth={1.6} />
+            )}
+            {!sidebarCollapsed && (
+              <div className="flex items-center justify-between flex-1 min-w-0">
+                <span className="truncate">{theme === "dark" ? "Light mode" : "Dark mode"}</span>
+                <span className="text-[10.5px] font-mono text-zinc-500">
+                  {theme === "dark" ? "iOS" : "dark"}
+                </span>
+              </div>
+            )}
+          </button>
+
+          <button
             onClick={() => {
               setProviderFeedback(null);
               setServerFeedback(null);
@@ -3370,7 +3409,7 @@ Capabilities:
                         className={
                           msg.sender === "user"
                             ? "rounded-[18px] rounded-br-[5px] px-3.5 py-2 text-[13.5px] leading-relaxed max-w-[85%] bg-[#0A84FF] text-white shadow-[0_2px_10px_rgba(10,132,255,0.22)] selection:bg-white/30 selection:text-white"
-                            : "rounded-[18px] rounded-bl-[5px] px-3.5 py-2.5 max-w-[90%] bg-white/[0.08] backdrop-blur-xl border border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_16px_rgba(0,0,0,0.28)] vh-prose"
+                            : "vh-ai-glass rounded-[18px] rounded-bl-[5px] px-3.5 py-2.5 max-w-[90%] bg-white/[0.08] backdrop-blur-xl border border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_16px_rgba(0,0,0,0.28)] vh-prose"
                         }
                       >
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
@@ -3688,6 +3727,8 @@ Capabilities:
       <SettingsModal
         open={showProviderModal}
         onClose={() => setShowProviderModal(false)}
+        theme={theme}
+        onChangeTheme={handleChangeTheme}
         serverMode={serverMode}
         setServerMode={setServerMode}
         serverUrlInput={serverUrlInput}
