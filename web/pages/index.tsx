@@ -2754,7 +2754,7 @@ Capabilities:
                             placeholder="e.g. 923001234567 or group JID"
                             value={waCustomRecipient}
                             onChange={e => setWaCustomRecipient(e.target.value)}
-                            className="w-full bg-black border border-zinc-700 rounded-xl px-3.5 py-2 text-xs text-white placeholder-zinc-600 outline-none font-mono"
+                            className="w-full bg-[#0b0b0e] border border-zinc-700 rounded-xl px-3.5 py-2 text-xs text-zinc-100 placeholder-zinc-600 outline-none font-mono"
                           />
                         </div>
                       )}
@@ -2790,7 +2790,7 @@ Capabilities:
                       {waQr ? (
                         <img src={waQr} alt="WhatsApp Pairing QR" className="w-52 h-52 rounded-lg" />
                       ) : (
-                        <div className="w-52 h-52 flex flex-col items-center justify-center bg-zinc-100 text-zinc-500 gap-2">
+                        <div className="w-52 h-52 flex flex-col items-center justify-center bg-[#f2f2f7] text-zinc-500 gap-2 rounded-lg">
                           <QrCode className="w-8 h-8 animate-pulse text-zinc-400" />
                           <span className="text-xs font-mono">Generating QR...</span>
                         </div>
@@ -2819,19 +2819,19 @@ Capabilities:
               <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/30 p-6 space-y-4">
                 <h3 className="text-sm font-semibold text-white">Automatic Trigger Rules</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                  <div className="p-3 rounded-xl bg-black border border-zinc-800 space-y-1">
+                  <div className="p-3 rounded-xl bg-[#0b0b0e] border border-zinc-800 space-y-1">
                     <span className="font-semibold text-zinc-200">Restricted Zone Entry</span>
                     <p className="text-zinc-500 text-[11px]">Fires an instant image snapshot whenever an object enters an active polygon zone.</p>
                   </div>
-                  <div className="p-3 rounded-xl bg-black border border-zinc-800 space-y-1">
+                  <div className="p-3 rounded-xl bg-[#0b0b0e] border border-zinc-800 space-y-1">
                     <span className="font-semibold text-zinc-200">Tripwire Line Crossing</span>
                     <p className="text-zinc-500 text-[11px]">Triggers when a track crosses a designated crossing line in either direction.</p>
                   </div>
-                  <div className="p-3 rounded-xl bg-black border border-zinc-800 space-y-1">
+                  <div className="p-3 rounded-xl bg-[#0b0b0e] border border-zinc-800 space-y-1">
                     <span className="font-semibold text-zinc-200">Dwell Time Breach</span>
                     <p className="text-zinc-500 text-[11px]">Sends an alert if a person lingers inside a zone longer than the configured threshold.</p>
                   </div>
-                  <div className="p-3 rounded-xl bg-black border border-zinc-800 space-y-1">
+                  <div className="p-3 rounded-xl bg-[#0b0b0e] border border-zinc-800 space-y-1">
                     <span className="font-semibold text-zinc-200">Anti-Spam Throttling</span>
                     <p className="text-zinc-500 text-[11px]">Automatic 45-second debounce window prevents flooding your WhatsApp chat.</p>
                   </div>
