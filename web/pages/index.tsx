@@ -781,8 +781,9 @@ export default function VisionHarnessApp() {
             : `Failed to load models (${res.status})`
         );
       }
-    } catch (err) {
+    } catch (err: any) {
       console.warn("Failed to fetch models inventory:", err);
+      setModelActionError(err?.message || "Unable to reach backend /api/models — make sure the Python backend is running.");
     } finally {
       setLoadingModels(false);
     }
@@ -3077,9 +3078,23 @@ Capabilities:
                 const downloadedList = (modelsInventory?.downloaded || []).filter(matches);
                 const popularList = (modelsInventory?.popular || []).filter(matches);
 
+                const getModelCover = (key: string) => {
+                  const k = (key || "").toLowerCase();
+                  if (k.includes("world")) return { bg: "from-emerald-500 via-teal-600 to-cyan-900", badge: "WORLD" };
+                  if (k.includes("pose")) return { bg: "from-fuchsia-500 via-purple-600 to-indigo-950", badge: "POSE" };
+                  if (k.includes("seg")) return { bg: "from-amber-500 via-orange-600 to-rose-900", badge: "SEG" };
+                  if (k.includes("yolo11")) return { bg: "from-sky-500 via-blue-600 to-indigo-950", badge: "YOLO11" };
+                  if (k.includes("yolov8")) return { bg: "from-indigo-500 via-blue-700 to-slate-950", badge: "YOLOv8" };
+                  if (k.includes("tracker") || k.includes("bytetrack") || k.includes("botsort"))
+                    return { bg: "from-cyan-500 via-sky-700 to-slate-950", badge: "TRACK" };
+                  if (k.includes("event") || k.includes("zone") || k.includes("line"))
+                    return { bg: "from-teal-500 via-emerald-700 to-slate-950", badge: "SPATIAL" };
+                  return { bg: "from-zinc-600 via-zinc-700 to-zinc-950", badge: "MODEL" };
+                };
+
                 return (
                   <>
-                    {/* Downloaded Models */}
+                    {/* Downloaded Models (Image-First Album Tiles) */}
                     <div className="space-y-3">
                       <div className="flex items-baseline justify-between">
                         <div>
@@ -3094,67 +3109,62 @@ Capabilities:
                           {loadingModels ? "Scanning local models..." : "No matching downloaded models found."}
                         </div>
                       ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                          {downloadedList.map((m: any) => (
-                            <div
-                              key={m.local_path || m.id}
-                              className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 flex flex-col justify-between gap-3 transition-colors hover:border-white/[0.16]"
-                            >
-                              <div className="space-y-2.5">
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="w-10 h-10 rounded-xl bg-[#0A84FF]/15 border border-[#0A84FF]/25 flex items-center justify-center shrink-0">
-                                    <Cpu className="w-5 h-5 text-[#0A84FF]" strokeWidth={1.75} />
-                                  </div>
-                                  <div className="flex items-center gap-1.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5">
+                          {downloadedList.map((m: any) => {
+                            const cover = getModelCover(`${m.family} ${m.id}`);
+                            return (
+                              <div key={m.local_path || m.id} className="group flex flex-col gap-2">
+                                <div className={`relative aspect-square rounded-2xl overflow-hidden bg-gradient-to-br ${cover.bg} p-3.5 flex flex-col justify-between shadow-md`}>
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md text-white/90">
+                                      {m.tier}
+                                    </span>
                                     {m.loaded_in_memory && (
-                                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+                                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/80 text-white">
                                         In RAM
                                       </span>
                                     )}
-                                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-400">
-                                      {m.tier}
-                                    </span>
+                                  </div>
+
+                                  <div className="space-y-0.5">
+                                    <div className="text-2xl font-bold tracking-tight text-white/95 drop-shadow">
+                                      {cover.badge}
+                                    </div>
+                                    <div className="text-[11px] font-mono text-white/75 truncate">
+                                      {m.id}
+                                    </div>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteModel(m.id)}
+                                    disabled={deletingModelId === m.id}
+                                    title={`Delete ${m.id} from disk`}
+                                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute bottom-2.5 right-2.5 h-7 px-2.5 rounded-full bg-black/65 hover:bg-red-600 backdrop-blur-md text-white text-[11px] font-medium flex items-center gap-1 disabled:opacity-50"
+                                  >
+                                    {deletingModelId === m.id ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Trash className="w-3 h-3" />
+                                    )}
+                                    <span>Delete</span>
+                                  </button>
+                                </div>
+
+                                <div className="px-0.5 min-w-0">
+                                  <div className="text-[13.5px] font-semibold text-zinc-100 truncate">{m.name}</div>
+                                  <div className="text-[11.5px] font-mono tabular-nums text-zinc-500 truncate">
+                                    {m.disk_mb} MB · ~{m.est_ram_mb} MB RAM
                                   </div>
                                 </div>
-
-                                <div>
-                                  <div className="text-[14px] font-semibold text-white truncate">{m.name}</div>
-                                  <div className="text-[11px] font-mono text-zinc-500 truncate">{m.id}</div>
-                                </div>
-
-                                <p className="text-[11.5px] text-zinc-400 leading-snug line-clamp-2">
-                                  {m.description}
-                                </p>
                               </div>
-
-                              <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
-                                <div className="text-[11px] font-mono tabular-nums text-zinc-400">
-                                  <span>{m.disk_mb} MB disk</span>
-                                  <span className="mx-1 text-zinc-600">·</span>
-                                  <span>~{m.est_ram_mb} MB RAM</span>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteModel(m.id)}
-                                  disabled={deletingModelId === m.id}
-                                  title={`Delete ${m.id} from disk`}
-                                  className="h-7 px-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-400 text-[11px] font-medium flex items-center gap-1 transition-colors disabled:opacity-50 shrink-0"
-                                >
-                                  {deletingModelId === m.id ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : (
-                                    <Trash className="w-3 h-3" />
-                                  )}
-                                  <span>Delete</span>
-                                </button>
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>
 
-                    {/* Popular Models (Not Yet Downloaded) */}
+                    {/* Popular Models (Image-First Album Tiles) */}
                     <div className="space-y-3">
                       <div className="flex items-baseline justify-between">
                         <div>
@@ -3164,58 +3174,55 @@ Capabilities:
                         <span className="text-xs font-mono text-zinc-500">{popularList.length} available</span>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                        {popularList.map((m: any) => (
-                          <div
-                            key={m.id}
-                            className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 flex flex-col justify-between gap-3 transition-colors hover:border-white/[0.16]"
-                          >
-                            <div className="space-y-2.5">
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center shrink-0">
-                                  <Cpu className="w-5 h-5 text-zinc-400" strokeWidth={1.75} />
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5">
+                        {popularList.map((m: any) => {
+                          const cover = getModelCover(`${m.family} ${m.id}`);
+                          return (
+                            <div key={m.id} className="group flex flex-col gap-2">
+                              <div className={`relative aspect-square rounded-2xl overflow-hidden bg-gradient-to-br ${cover.bg} p-3.5 flex flex-col justify-between shadow-md`}>
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md text-white/90">
+                                    {m.tier}
+                                  </span>
                                 </div>
-                                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-400">
-                                  {m.tier}
-                                </span>
+
+                                <div className="space-y-0.5">
+                                  <div className="text-2xl font-bold tracking-tight text-white/95 drop-shadow">
+                                    {cover.badge}
+                                  </div>
+                                  <div className="text-[11px] font-mono text-white/75 truncate">
+                                    {m.id}
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadModel(m.id)}
+                                  disabled={downloadingModelId !== null}
+                                  className="absolute bottom-2.5 right-2.5 h-7 px-3 rounded-full bg-white/90 hover:bg-white text-black text-[11px] font-semibold flex items-center gap-1 shadow transition-all disabled:opacity-50"
+                                >
+                                  {downloadingModelId === m.id ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Download className="w-3 h-3" />
+                                  )}
+                                  <span>{downloadingModelId === m.id ? "Getting" : "Get"}</span>
+                                </button>
                               </div>
 
-                              <div>
-                                <div className="text-[14px] font-semibold text-white truncate">{m.name}</div>
-                                <div className="text-[11px] font-mono text-zinc-500 truncate">{m.id}</div>
+                              <div className="px-0.5 min-w-0">
+                                <div className="text-[13.5px] font-semibold text-zinc-100 truncate">{m.name}</div>
+                                <div className="text-[11.5px] font-mono tabular-nums text-zinc-500 truncate">
+                                  ~{m.est_disk_mb} MB · ~{m.est_ram_mb} MB RAM
+                                </div>
                               </div>
-
-                              <p className="text-[11.5px] text-zinc-400 leading-snug line-clamp-2">
-                                {m.description}
-                              </p>
                             </div>
-
-                            <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
-                              <div className="text-[11px] font-mono tabular-nums text-zinc-400">
-                                <span>~{m.est_disk_mb} MB</span>
-                                <span className="mx-1 text-zinc-600">·</span>
-                                <span>~{m.est_ram_mb} MB RAM</span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleDownloadModel(m.id)}
-                                disabled={downloadingModelId !== null}
-                                className="h-7 px-2.5 rounded-lg bg-[#0A84FF] hover:bg-[#007AFF] text-white text-[11px] font-medium flex items-center gap-1 transition-colors disabled:opacity-50 shrink-0"
-                              >
-                                {downloadingModelId === m.id ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <Download className="w-3 h-3" />
-                                )}
-                                <span>{downloadingModelId === m.id ? "Downloading" : "Get"}</span>
-                              </button>
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
 
-                    {/* Built-in Trackers & Vision Modules (ByteTrack, BoT-SORT, Zones) */}
+                    {/* Built-in Trackers & Vision Modules (Image-First Album Tiles) */}
                     {components.filter((c: any) => c.category !== "detector" && matches(c)).length > 0 && (
                       <div className="space-y-3">
                         <div className="flex items-baseline justify-between">
@@ -3228,33 +3235,42 @@ Capabilities:
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5">
                           {components
                             .filter((c: any) => c.category !== "detector" && matches(c))
-                            .map((comp: any) => (
-                              <button
-                                key={comp.id}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedComponent(comp);
-                                  setActiveTab("workspace");
-                                }}
-                                className="text-left rounded-2xl border border-white/[0.08] bg-[#121316] p-4 flex flex-col justify-between gap-3 transition-colors hover:border-white/[0.16]"
-                              >
-                                <div className="space-y-2">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-[#0A84FF]/15 text-[#0A84FF]">
+                            .map((comp: any) => {
+                              const cover = getModelCover(`${comp.category} ${comp.id}`);
+                              return (
+                                <button
+                                  key={comp.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedComponent(comp);
+                                    setActiveTab("workspace");
+                                  }}
+                                  className="group text-left flex flex-col gap-2"
+                                >
+                                  <div className={`relative w-full aspect-square rounded-2xl overflow-hidden bg-gradient-to-br ${cover.bg} p-3.5 flex flex-col justify-between shadow-md transition-transform duration-200 group-hover:scale-[1.02]`}>
+                                    <span className="self-start text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md text-white/90">
                                       {comp.category.replace("_", " ")}
                                     </span>
-                                    <span className="text-[10px] font-mono text-zinc-500">built-in</span>
+                                    <div className="space-y-0.5">
+                                      <div className="text-xl font-bold tracking-tight text-white/95 drop-shadow">
+                                        {cover.badge}
+                                      </div>
+                                      <div className="text-[11px] font-mono text-white/75 truncate">
+                                        built-in
+                                      </div>
+                                    </div>
                                   </div>
-                                  <div className="text-[14px] font-semibold text-white truncate">{comp.name}</div>
-                                  <p className="text-[11.5px] text-zinc-400 leading-snug line-clamp-2">
-                                    {comp.description}
-                                  </p>
-                                </div>
-                              </button>
-                            ))}
+
+                                  <div className="px-0.5 min-w-0 w-full">
+                                    <div className="text-[13.5px] font-semibold text-zinc-100 truncate">{comp.name}</div>
+                                    <div className="text-[11.5px] text-zinc-500 truncate">{comp.description}</div>
+                                  </div>
+                                </button>
+                              );
+                            })}
                         </div>
                       </div>
                     )}
