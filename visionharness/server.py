@@ -702,6 +702,7 @@ async def run_pipeline(
 class LiveConnectRequest(BaseModel):
     session_id: str
     stream_url: str
+    camera_name: Optional[str] = None
     goal: Optional[str] = "Track moving objects and people on live camera"
 
 
@@ -709,6 +710,8 @@ class LiveConnectRequest(BaseModel):
 async def connect_live_stream(req: LiveConnectRequest):
     """Verifies live camera stream, captures snapshot, and triggers instant VLM scene grounding."""
     worker = LiveStreamRegistry.get_or_create(req.session_id, req.stream_url)
+    if req.camera_name and req.camera_name.strip() and worker.spec:
+        worker.spec.name = req.camera_name.strip()
     snapshot = worker.connect_and_capture_snapshot()
     if snapshot is None:
         raise HTTPException(status_code=400, detail=f"Could not connect to camera stream at '{req.stream_url}'. Ensure stream is active and reachable.")
