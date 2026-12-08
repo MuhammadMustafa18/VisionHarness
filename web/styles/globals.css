@@ -2,57 +2,57 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ── Theme tokens ─────────────────────────────────────────── */
+/* ── Theme tokens (t3code-inspired carbon graphite) ───────── */
 :root,
 [data-theme="dark"] {
-  --bg-app: #0d0e11;
-  --bg-sidebar: #0a0b0d;
-  --bg-surface: #131418;
-  --bg-elevated: #18191f;
-  --bg-subtle: #16171d;
-  --bg-inset: #121318;
-  --bg-hover: #1c1d22;
-  --bg-badge: #181920;
-  --bg-chip: #1c1e24;
-  --bg-ghost: #14151a;
-  --bg-ghost-hover: #1f2026;
-  --bg-secondary: #2a2c35;
-  --bg-secondary-hover: #343742;
-  --bg-active: #1c1d22;
+  --bg-app: #09090b;
+  --bg-sidebar: #0c0c0f;
+  --bg-surface: #111115;
+  --bg-elevated: #16161b;
+  --bg-subtle: #121216;
+  --bg-inset: #0a0a0d;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-badge: rgba(255, 255, 255, 0.06);
+  --bg-chip: rgba(255, 255, 255, 0.06);
+  --bg-ghost: transparent;
+  --bg-ghost-hover: rgba(255, 255, 255, 0.06);
+  --bg-secondary: #1c1c22;
+  --bg-secondary-hover: #25252d;
+  --bg-active: rgba(255, 255, 255, 0.07);
 
-  --border-app: #191a1f;
-  --border-header: #17181e;
-  --border-card: #242630;
-  --border-input: #202228;
-  --border-kbd: #262830;
-  --border-nav: #2a2c34;
-  --border-bubble: #262832;
-  --border-row: #1d1f27;
-  --border-chip: #282a34;
-  --border-tool: #20222a;
-  --border-panel: #2b2d38;
-  --border-badge: #2b2e38;
+  --border-app: rgba(255, 255, 255, 0.07);
+  --border-header: rgba(255, 255, 255, 0.07);
+  --border-card: rgba(255, 255, 255, 0.08);
+  --border-input: rgba(255, 255, 255, 0.09);
+  --border-kbd: rgba(255, 255, 255, 0.1);
+  --border-nav: rgba(255, 255, 255, 0.08);
+  --border-bubble: rgba(255, 255, 255, 0.08);
+  --border-row: rgba(255, 255, 255, 0.06);
+  --border-chip: rgba(255, 255, 255, 0.08);
+  --border-tool: rgba(255, 255, 255, 0.07);
+  --border-panel: rgba(255, 255, 255, 0.08);
+  --border-badge: rgba(255, 255, 255, 0.09);
 
-  --fg: #ededef;
+  --fg: #e4e4e7;
   --fg-bubble: #f4f4f5;
-  --fg-muted: #a3a3a3;
-  --fg-on-accent: #000000;
+  --fg-muted: #71717a;
+  --fg-on-accent: #09090b;
 
-  --accent: #ffffff;
-  --accent-hover: #e5e5e5;
-  --accent-send: #ffffff;
-  --accent-send-hover: #e5e5e5;
+  --accent: #f4f4f5;
+  --accent-hover: #e4e4e7;
+  --accent-send: #f4f4f5;
+  --accent-send-hover: #e4e4e7;
 
-  --nav-active-bg: #1c1d22;
-  --nav-active-border: #2a2c34;
-  --nav-hover-bg: #131418;
+  --nav-active-bg: rgba(255, 255, 255, 0.07);
+  --nav-active-border: rgba(255, 255, 255, 0.09);
+  --nav-hover-bg: rgba(255, 255, 255, 0.04);
 
-  --selection-bg: #262626;
+  --selection-bg: rgba(255, 255, 255, 0.16);
   --overlay-text: #ffffff;
 
   --scroll-track: transparent;
-  --scroll-thumb: #3f3f46;
-  --scroll-thumb-hover: #52525b;
+  --scroll-thumb: rgba(255, 255, 255, 0.12);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.22);
 }
 
 [data-theme="light"] {
@@ -113,8 +113,69 @@ body {
   margin: 0;
   background-color: var(--bg-app);
   color: var(--fg);
-  font-family: "Google Sans", "Google Sans Text", "Product Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-feature-settings: "ss01", "cv01";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overflow: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp t3code-style chat markdown typography */
+.vh-prose {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #e4e4e7;
+}
+.vh-prose p {
+  margin: 0 0 0.6em 0;
+}
+.vh-prose p:last-child {
+  margin-bottom: 0;
+}
+.vh-prose strong {
+  font-weight: 500;
+  color: #fafafa;
+}
+.vh-prose ul,
+.vh-prose ol {
+  margin: 0.4em 0 0.6em 1.15em;
+  padding: 0;
+}
+.vh-prose ul {
+  list-style-type: disc;
+}
+.vh-prose ol {
+  list-style-type: decimal;
+}
+.vh-prose li {
+  margin: 0.2em 0;
+}
+.vh-prose code {
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 12px;
+  padding: 0.1em 0.35em;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: #f4f4f5;
+}
+.vh-prose pre {
+  margin: 0.6em 0;
+  padding: 0.75em 0.9em;
+  border-radius: 8px;
+  background: #0a0a0d;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  overflow-x: auto;
+}
+.vh-prose pre code {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 11.5px;
 }
 
 /* Light-theme fixes for Tailwind neutrals / white-on-light */
