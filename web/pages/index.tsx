@@ -2996,15 +2996,15 @@ Capabilities:
                 </div>
               </div>
 
-              {/* System Resource Macros */}
+              {/* System Resource Macros (Chatbox-style Liquid Glass & Bordered) */}
               {modelsInventory?.macros && (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 space-y-1">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div className="vh-chat-panel rounded-[22px] p-4 space-y-1">
                     <div className="flex items-center justify-between text-[11px] text-zinc-400">
                       <span>Model Disk Usage</span>
                       <HardDrive className="w-3.5 h-3.5 text-[#0A84FF]" />
                     </div>
-                    <div className="text-lg font-semibold text-white tabular-nums">
+                    <div className="text-lg font-semibold text-zinc-100 tabular-nums">
                       {modelsInventory.macros.total_disk_mb} MB
                     </div>
                     <div className="text-[11px] font-mono text-zinc-500 tabular-nums">
@@ -3014,12 +3014,12 @@ Capabilities:
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 space-y-1">
+                  <div className="vh-chat-panel rounded-[22px] p-4 space-y-1">
                     <div className="flex items-center justify-between text-[11px] text-zinc-400">
                       <span>Active Model RAM</span>
                       <Activity className="w-3.5 h-3.5 text-emerald-400" />
                     </div>
-                    <div className="text-lg font-semibold text-white tabular-nums">
+                    <div className="text-lg font-semibold text-zinc-100 tabular-nums">
                       ~{modelsInventory.macros.loaded_ram_mb} MB
                     </div>
                     <div className="text-[11px] font-mono text-zinc-500 tabular-nums">
@@ -3027,12 +3027,12 @@ Capabilities:
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 space-y-1">
+                  <div className="vh-chat-panel rounded-[22px] p-4 space-y-1">
                     <div className="flex items-center justify-between text-[11px] text-zinc-400">
                       <span>System RAM</span>
                       <Cpu className="w-3.5 h-3.5 text-[#0A84FF]" />
                     </div>
-                    <div className="text-lg font-semibold text-white tabular-nums">
+                    <div className="text-lg font-semibold text-zinc-100 tabular-nums">
                       {modelsInventory.macros.ram_available_gb != null
                         ? `${modelsInventory.macros.ram_available_gb} GB free`
                         : "—"}
@@ -3044,12 +3044,12 @@ Capabilities:
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 space-y-1">
+                  <div className="vh-chat-panel rounded-[22px] p-4 space-y-1">
                     <div className="flex items-center justify-between text-[11px] text-zinc-400">
                       <span>Compute Device</span>
                       <Sparkles className="w-3.5 h-3.5 text-[#0A84FF]" />
                     </div>
-                    <div className="text-lg font-semibold text-white truncate">
+                    <div className="text-lg font-semibold text-zinc-100 truncate">
                       {modelsInventory.macros.device_name || "CPU"}
                     </div>
                     <div className="text-[11px] font-mono text-zinc-500 tabular-nums">
@@ -3083,51 +3083,51 @@ Capabilities:
                   if (k.includes("world"))
                     return {
                       bg: "from-emerald-500 via-teal-600 to-cyan-900",
-                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/banner-tasks.png",
+                      img: "/model-covers/tasks.png",
                     };
                   if (k.includes("pose"))
                     return {
                       bg: "from-fuchsia-500 via-purple-600 to-indigo-950",
-                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/zidane.jpg",
+                      img: "/model-covers/zidane.jpg",
                     };
                   if (k.includes("seg"))
                     return {
                       bg: "from-amber-500 via-orange-600 to-rose-900",
-                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/boats.jpg",
+                      img: "/model-covers/boats.jpg",
                     };
                   if (k.includes("yolo11s") || k.includes("yolo11m"))
                     return {
                       bg: "from-sky-500 via-blue-600 to-indigo-950",
-                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/airport.jpg",
+                      img: "/model-covers/airport.jpg",
                     };
                   if (k.includes("yolo11"))
                     return {
                       bg: "from-sky-500 via-blue-600 to-indigo-950",
-                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/bus.jpg",
+                      img: "/model-covers/bus.jpg",
                     };
                   if (k.includes("yolov8"))
                     return {
                       bg: "from-indigo-500 via-blue-700 to-slate-950",
-                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/zidane.jpg",
+                      img: "/model-covers/zidane.jpg",
                     };
                   if (k.includes("botsort"))
                     return {
                       bg: "from-cyan-500 via-sky-700 to-slate-950",
-                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/boats.jpg",
+                      img: "/model-covers/boats.jpg",
                     };
                   if (k.includes("tracker") || k.includes("bytetrack"))
                     return {
                       bg: "from-cyan-500 via-sky-700 to-slate-950",
-                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/airport.jpg",
+                      img: "/model-covers/airport.jpg",
                     };
                   if (k.includes("event") || k.includes("zone") || k.includes("line"))
                     return {
                       bg: "from-teal-500 via-emerald-700 to-slate-950",
-                      img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/integrations-loop.png",
+                      img: "/model-covers/integrations.png",
                     };
                   return {
                     bg: "from-zinc-600 via-zinc-700 to-zinc-950",
-                    img: "https://raw.githubusercontent.com/ultralytics/assets/main/im/ultralytics-app.png",
+                    img: "/model-covers/app.png",
                   };
                 };
 
@@ -3153,7 +3153,7 @@ Capabilities:
                             const cover = getModelCover(`${m.family} ${m.id}`);
                             return (
                               <div key={m.local_path || m.id} className="group flex flex-col gap-2">
-                                <div className={`relative aspect-square rounded-2xl overflow-hidden bg-gradient-to-br ${cover.bg} shadow-md`}>
+                                <div className={`relative aspect-square rounded-none overflow-hidden bg-gradient-to-br ${cover.bg} shadow-md`}>
                                   <img
                                     src={cover.img}
                                     alt={m.name}
@@ -3283,7 +3283,7 @@ Capabilities:
                                   }}
                                   className="group text-left flex flex-col gap-2"
                                 >
-                                  <div className={`relative w-full aspect-square rounded-2xl overflow-hidden bg-gradient-to-br ${cover.bg} shadow-md`}>
+                                  <div className={`relative w-full aspect-square rounded-none overflow-hidden bg-gradient-to-br ${cover.bg} shadow-md`}>
                                     <img
                                       src={cover.img}
                                       alt={comp.name}
