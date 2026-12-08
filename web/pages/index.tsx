@@ -58,7 +58,8 @@ import {
   AlertCircle,
   AlertTriangle,
   ChevronDown,
-  MessageSquare
+  MessageSquare,
+  Minus
 } from "lucide-react";
 
 interface WorkflowSession {
@@ -435,6 +436,22 @@ export default function VisionHarnessApp() {
   const [showLiveGeometryEditor, setShowLiveGeometryEditor] = useState(false);
   const [isTabSharing, setIsTabSharing] = useState(false);
   const [liveFeedNonce, setLiveFeedNonce] = useState(0);
+  const [isDesktopApp, setIsDesktopApp] = useState(false);
+
+  useEffect(() => {
+    setIsDesktopApp(typeof window !== "undefined" && "__TAURI_INTERNALS__" in window);
+  }, []);
+
+  const handleWindowAction = async (action: "minimize" | "maximize" | "close") => {
+    try {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      const win = getCurrentWindow();
+      if (action === "minimize") await win.minimize();
+      else if (action === "maximize") await win.toggleMaximize();
+      else await win.close();
+    } catch {}
+  };
+
   const [showNewChatModal, setShowNewChatModal] = useState(false);
   const [showChatHistory, setShowChatHistory] = useState(false);
   const [showProviderModal, setShowProviderModal] = useState(false);
@@ -1921,16 +1938,19 @@ Capabilities:
       <aside className={`bg-[#0c0c0f] border-r border-white/[0.07] flex flex-col justify-between select-none shrink-0 h-full transition-[width] duration-200 z-20 ${
         sidebarCollapsed ? "w-14" : "w-56"
       }`}>
-        <div className="flex flex-col min-h-0 flex-1 pt-3">
+        <div className="flex flex-col min-h-0 flex-1">
 
-          {/* VisionHarness Wordmark */}
-          <div className="px-3 mb-4 flex items-center justify-between h-8">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-6 h-6 rounded-md bg-white/[0.06] border border-white/[0.09] flex items-center justify-center shrink-0">
+          {/* VisionHarness Wordmark (draggable titlebar region in desktop) */}
+          <div
+            data-tauri-drag-region
+            className="px-3 h-11 mb-2 border-b border-white/[0.06] flex items-center justify-between shrink-0"
+          >
+            <div data-tauri-drag-region className="flex items-center gap-2.5 min-w-0">
+              <div className="w-6 h-6 rounded-md bg-white/[0.06] border border-white/[0.09] flex items-center justify-center shrink-0 pointer-events-none">
                 <Activity className="w-3.5 h-3.5 text-zinc-200" strokeWidth={1.75} />
               </div>
               {!sidebarCollapsed && (
-                <span className="text-[13px] font-medium tracking-[-0.01em] text-zinc-100 truncate">
+                <span className="text-[13px] font-medium tracking-[-0.01em] text-zinc-100 truncate pointer-events-none">
                   VisionHarness
                 </span>
               )}
@@ -2086,43 +2106,80 @@ Capabilities:
       {/* Main Center Canvas (Minimalist Charcoal Black) */}
       <main className="flex-1 flex flex-col bg-[var(--bg-app)] overflow-hidden">
         
-        {/* Top Minimal Header */}
-        <header className="h-16 border-b border-[var(--border-header)] flex items-center justify-between px-8">
-          <div className="flex items-center gap-3">
+        {/* Top Minimal Header / Custom Frameless Titlebar (t3code style) */}
+        <header
+          data-tauri-drag-region
+          className="h-11 border-b border-white/[0.07] bg-[#09090b] flex items-center justify-between pl-5 pr-2 shrink-0 select-none"
+        >
+          <div data-tauri-drag-region className="flex items-center gap-2.5 min-w-0">
             {activeTab === "alerts" ? (
-              <Bell className="w-4 h-4 text-neutral-400" />
+              <Bell className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
+            ) : activeTab === "wall" ? (
+              <Layers className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
             ) : (
-              <LayoutGrid className="w-4 h-4 text-neutral-400" />
+              <LayoutGrid className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
             )}
-            <h1 className="text-xl font-semibold tracking-tight text-[var(--fg)]">
+            <span className="text-[13px] font-medium text-zinc-400 truncate pointer-events-none">
               {activeTab === "alerts"
-                ? "Alerts & WhatsApp Notification Hub"
+                ? "Alerts"
+                : activeTab === "wall"
+                ? "Live wall"
                 : selectedComponent
                 ? selectedComponent.name
                 : activeSession.name}
-            </h1>
+            </span>
+            <span className="text-zinc-700 pointer-events-none">/</span>
+            <span className="text-[13px] font-medium text-zinc-100 truncate pointer-events-none">
+              {activeTab === "alerts" ? "Notifications" : activeTab === "wall" ? "Multi-camera" : "Vision workspace"}
+            </span>
           </div>
-          <div className="flex items-center gap-2 text-neutral-400 text-xs">
+          <div className="flex items-center gap-2 text-zinc-400 text-xs shrink-0">
             {activeTab === "alerts" ? (
               <button
                 type="button"
                 onClick={() => setActiveTab("workspace")}
-                className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] hover:bg-[var(--bg-secondary-hover)] text-[var(--fg)] text-xs font-medium transition-colors"
+                className="h-7 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 text-xs font-medium transition-colors"
               >
-                ← Back to workspace
+                ← Back
               </button>
             ) : selectedComponent ? (
               <button
                 type="button"
                 onClick={() => setSelectedComponent(null)}
-                className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] hover:bg-[var(--bg-secondary-hover)] text-[var(--fg)] text-xs font-medium transition-colors"
+                className="h-7 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 text-xs font-medium transition-colors"
               >
-                ← Back to chat
+                ← Back
               </button>
             ) : null}
-            <span className="font-mono text-neutral-500">
-              {activeTab === "alerts" ? "Alerts" : activeTab === "wall" ? "Live wall" : "Vision workspace"}
-            </span>
+
+            {isDesktopApp && (
+              <div className="flex items-center ml-1">
+                <button
+                  type="button"
+                  onClick={() => handleWindowAction("minimize")}
+                  title="Minimize"
+                  className="w-9 h-8 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors"
+                >
+                  <Minus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleWindowAction("maximize")}
+                  title="Maximize / Restore"
+                  className="w-9 h-8 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors"
+                >
+                  <Square className="w-3 h-3" strokeWidth={1.6} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleWindowAction("close")}
+                  title="Minimize to tray"
+                  className="w-9 h-8 flex items-center justify-center rounded-md text-zinc-400 hover:text-white hover:bg-red-500/80 transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+            )}
           </div>
         </header>
 
