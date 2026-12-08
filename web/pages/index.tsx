@@ -2098,10 +2098,21 @@ Capabilities:
         <meta name="description" content="Agentic Computer Vision Builder" />
       </Head>
 
-      {/* t3code-inspired Carbon Graphite Sidebar */}
-      <aside className={`bg-[#0c0c0f] border-r border-white/[0.07] flex flex-col justify-between select-none shrink-0 h-full transition-[width] duration-200 z-20 ${
+      {/* macOS Finder-style Liquid Glass Sidebar Nav (solid rest of app) */}
+      <aside className={`relative overflow-hidden vh-sidebar-glass flex flex-col justify-between select-none shrink-0 h-full transition-[width] duration-200 z-20 ${
         sidebarCollapsed ? "w-14" : "w-56"
       }`}>
+        {/* Subtle ambient tint behind sidebar glass so refraction has depth */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10 opacity-45"
+          style={{
+            background:
+              theme === "light"
+                ? "radial-gradient(circle at 20% 15%, rgba(0,122,255,0.18), transparent 55%), radial-gradient(circle at 80% 85%, rgba(255,95,125,0.16), transparent 55%)"
+                : "radial-gradient(circle at 20% 15%, rgba(10,132,255,0.2), transparent 55%), radial-gradient(circle at 80% 85%, rgba(94,92,230,0.18), transparent 55%)",
+          }}
+        />
         <div className="flex flex-col min-h-0 flex-1">
 
           {/* VisionHarness Wordmark (draggable titlebar region in desktop) */}
@@ -3409,7 +3420,7 @@ Capabilities:
                         className={
                           msg.sender === "user"
                             ? "rounded-[18px] rounded-br-[5px] px-3.5 py-2 text-[13.5px] leading-relaxed max-w-[85%] bg-[#0A84FF] text-white shadow-[0_2px_10px_rgba(10,132,255,0.22)] selection:bg-white/30 selection:text-white"
-                            : "vh-ai-glass rounded-[18px] rounded-bl-[5px] px-3.5 py-2.5 max-w-[90%] bg-white/[0.08] backdrop-blur-xl border border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_16px_rgba(0,0,0,0.28)] vh-prose"
+                            : "vh-ai-solid rounded-[18px] rounded-bl-[5px] px-3.5 py-2.5 max-w-[90%] vh-prose"
                         }
                       >
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
@@ -3462,7 +3473,7 @@ Capabilities:
                       }}
                     />
                   </label>
-                  <div className="flex-1 flex items-end gap-1.5 rounded-[20px] bg-white/[0.06] backdrop-blur-xl border border-white/[0.12] focus-within:border-white/[0.25] pl-3.5 pr-1.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors">
+                  <div className="flex-1 flex items-end gap-1.5 rounded-[20px] bg-[#141418] border border-white/[0.1] focus-within:border-white/[0.22] pl-3.5 pr-1.5 py-1.5 transition-colors">
                     <textarea
                       value={prompt}
                       onChange={e => setPrompt(e.target.value)}
