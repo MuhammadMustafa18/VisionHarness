@@ -200,22 +200,176 @@ async def upload_video_once(video: UploadFile = File(...)):
     }
 
 
+class ProviderConfigRequest(BaseModel):
+    provider: Optional[str] = None  # "pi" | "antigravity" | "native"
+    anthropic_base_url: Optional[str] = None
+    anthropic_auth_token: Optional[str] = None
+    anthropic_model: Optional[str] = None
+    gemini_api_key: Optional[str] = None
+    gemini_model: Optional[str] = None
+
+
+def _resolve_env_path() -> str:
+    data_dir = os.getenv("VISIONHARNESS_DATA_DIR")
+    if data_dir and os.path.isdir(data_dir):
+        return os.path.join(data_dir, ".env")
+    return os.path.join(".", ".env")
+
+
+def _upsert_env_keys(updates: Dict[str, str]) -> str:
+    env_path = _resolve_env_path()
+    lines: List[str] = []
+    if os.path.exists(env_path):
+        with open(env_path, "r", encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+
+    remaining = {k: v for k, v in updates.items() if v is not None}
+    out_lines: List[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            k = stripped.split("=", 1)[0].strip()
+            if k in remaining:
+                out_lines.append(f"{k}={remaining.pop(k)}")
+                continue
+        out_lines.append(line)
+    for k, v in remaining.items():
+        out_lines.append(f"{k}={v}")
+
+    os.makedirs(os.path.dirname(os.path.abspath(env_path)), exist_ok=True)
+    with open(env_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(out_lines) + "\n")
+
+    for k, v in updates.items():
+        if v is not None:
+            os.environ[k] = v
+    return env_path
+
+
+@app.get("/api/providers")
+def get_providers_status():
+    """Return available agent providers, active provider, agy ACP detection, and BYOK status."""
+    import urllib.request
+
+    active_provider = os.getenv("VISIONHARNESS_PROVIDER", "pi").strip().lower()
+    agy_info: Dict[str, Any] = {"installed": False, "binary": None, "version": None}
+    bridge_online = False
+
+    try:
+        req = urllib.request.Request(f"{PI_BRIDGE_URL.rstrip('/')}/providers/status", method="GET")
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            bridge_online = True
+            if isinstance(data.get("antigravity"), dict):
+                agy_info = data["antigravity"]
+    except Exception:
+        # Fallback local check for agy even if bridge is offline
+        agy_bin = shutil.which("agy")
+        if not agy_bin and os.name == "nt":
+            cand = os.path.join(os.getenv("LOCALAPPDATA", ""), "agy", "bin", "agy.exe")
+            if os.path.exists(cand):
+                agy_bin = cand
+        if agy_bin:
+            agy_info = {"installed": True, "binary": agy_bin, "version": None}
+
+    return {
+        "active_provider": active_provider,
+        "bridge_online": bridge_online,
+        "antigravity": agy_info,
+        "byok": {
+            "anthropic_base_url": os.getenv("ANTHROPIC_BASE_URL", ""),
+            "anthropic_model": os.getenv("ANTHROPIC_MODEL", ""),
+            "has_anthropic_key": bool(os.getenv("ANTHROPIC_AUTH_TOKEN") or os.getenv("ANTHROPIC_API_KEY")),
+            "gemini_model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+            "has_gemini_key": bool(os.getenv("GEMINI_API_KEY")),
+        },
+        "env_path": _resolve_env_path(),
+    }
+
+
+@app.post("/api/providers/config")
+def save_provider_config(cfg: ProviderConfigRequest):
+    """Save active provider (pi | antigravity | native) and optional BYOK keys to .env and hot-reload."""
+    import urllib.request
+
+    updates: Dict[str, str] = {}
+    if cfg.provider and cfg.provider.strip().lower() in ("pi", "antigravity", "native"):
+        updates["VISIONHARNESS_PROVIDER"] = cfg.provider.strip().lower()
+    if cfg.anthropic_base_url is not None and cfg.anthropic_base_url.strip():
+        updates["ANTHROPIC_BASE_URL"] = cfg.anthropic_base_url.strip()
+    if cfg.anthropic_auth_token is not None and cfg.anthropic_auth_token.strip():
+        updates["ANTHROPIC_AUTH_TOKEN"] = cfg.anthropic_auth_token.strip()
+    if cfg.anthropic_model is not None and cfg.anthropic_model.strip():
+        updates["ANTHROPIC_MODEL"] = cfg.anthropic_model.strip()
+    if cfg.gemini_api_key is not None and cfg.gemini_api_key.strip():
+        updates["GEMINI_API_KEY"] = cfg.gemini_api_key.strip()
+    if cfg.gemini_model is not None and cfg.gemini_model.strip():
+        updates["GEMINI_MODEL"] = cfg.gemini_model.strip()
+
+    env_path = _upsert_env_keys(updates)
+
+    # Notify Pi/ACP bridge to hot-reload .env
+    try:
+        req = urllib.request.Request(
+            f"{PI_BRIDGE_URL.rstrip('/')}/providers/reload",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        urllib.request.urlopen(req, timeout=4).read()
+    except Exception:
+        pass
+
+    return {
+        "status": "saved",
+        "active_provider": os.getenv("VISIONHARNESS_PROVIDER", "pi").strip().lower(),
+        "env_path": env_path,
+    }
+
+
+@app.post("/api/providers/antigravity/login")
+def trigger_antigravity_login():
+    """Launch `agy acp --login` so the user can sign in once with their Google Antigravity account."""
+    import urllib.request
+
+    try:
+        req = urllib.request.Request(
+            f"{PI_BRIDGE_URL.rstrip('/')}/providers/antigravity/login",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to launch Antigravity login: {e}")
+
+
 class AgentChatRequest(BaseModel):
     session_id: str
     prompt: str
     workspace: Optional[Dict[str, Any]] = None
+    provider: Optional[str] = None
 
 
-def _stream_from_pi_bridge(session_id: str, prompt: str, workspace: Dict[str, Any]):
-    """Proxy SSE events from the Node.js Pi agent bridge."""
+def _stream_from_pi_bridge(
+    session_id: str,
+    prompt: str,
+    workspace: Dict[str, Any],
+    provider: Optional[str] = None,
+):
+    """Proxy SSE events from the Node.js Pi / ACP agent bridge."""
     import urllib.request
 
     url = f"{PI_BRIDGE_URL.rstrip('/')}/agent/stream"
-    payload = json.dumps({
+    payload_dict: Dict[str, Any] = {
         "session_id": session_id,
         "prompt": prompt,
         "workspace": workspace,
-    }).encode("utf-8")
+    }
+    if provider:
+        payload_dict["provider"] = provider
+    payload = json.dumps(payload_dict).encode("utf-8")
     req = urllib.request.Request(
         url,
         data=payload,
@@ -233,26 +387,32 @@ def _stream_from_pi_bridge(session_id: str, prompt: str, workspace: Dict[str, An
 
 @app.post("/api/agent")
 async def react_agent_endpoint(req: AgentChatRequest):
-    """Autonomous agent streaming loop (Pi agent bridge primary, NativeAgentHarness fallback)."""
+    """Autonomous agent streaming loop (Pi/Antigravity ACP bridge primary, NativeAgentHarness fallback)."""
     workspace = req.workspace or {}
     workspace.setdefault("session_id", req.session_id)
+    active_provider = (req.provider or os.getenv("VISIONHARNESS_PROVIDER", "pi")).strip().lower()
 
     def event_generator():
         yield f"data: {json.dumps({'type': 'start'})}\n\n"
-        use_pi = os.getenv("VISIONHARNESS_USE_PI", "1").lower() not in ("0", "false", "no")
-        if use_pi:
+        use_bridge = (
+            active_provider in ("pi", "antigravity")
+            and os.getenv("VISIONHARNESS_USE_PI", "1").lower() not in ("0", "false", "no")
+        )
+        if use_bridge:
             try:
-                for sse_chunk in _stream_from_pi_bridge(req.session_id, req.prompt, workspace):
+                for sse_chunk in _stream_from_pi_bridge(
+                    req.session_id, req.prompt, workspace, provider=active_provider
+                ):
                     if SHUTDOWN_EVENT.is_set():
                         break
                     yield sse_chunk
                 return
             except Exception as e:
-                if os.getenv("PI_BRIDGE_REQUIRED", "1") in ("1", "true"):
-                    yield f"data: {json.dumps({'type': 'error', 'message': f'Pi bridge unreachable ({PI_BRIDGE_URL}): {e}'})}\n\n"
+                if active_provider == "antigravity" or os.getenv("PI_BRIDGE_REQUIRED", "1") in ("1", "true"):
+                    yield f"data: {json.dumps({'type': 'error', 'message': f'Agent bridge unreachable ({PI_BRIDGE_URL}): {e}'})}\n\n"
                     yield f"data: {json.dumps({'type': 'done', 'workspace': workspace})}\n\n"
                     return
-                print(f"[Pi Bridge Fallback] {e} — falling back to NativeAgentHarness")
+                print(f"[Agent Bridge Fallback] {e} — falling back to NativeAgentHarness")
 
         for chunk in HARNESS.stream_turn(
             session_id=req.session_id,
