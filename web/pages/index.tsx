@@ -774,6 +774,12 @@ export default function VisionHarnessApp() {
       if (res.ok) {
         const data = await res.json();
         setModelsInventory(data);
+      } else {
+        setModelActionError(
+          res.status === 404
+            ? "Models API (/api/models) is not active on the running backend yet — restart the Python backend server to load it."
+            : `Failed to load models (${res.status})`
+        );
       }
     } catch (err) {
       console.warn("Failed to fetch models inventory:", err);
@@ -3208,6 +3214,50 @@ Capabilities:
                         ))}
                       </div>
                     </div>
+
+                    {/* Built-in Trackers & Vision Modules (ByteTrack, BoT-SORT, Zones) */}
+                    {components.filter((c: any) => c.category !== "detector" && matches(c)).length > 0 && (
+                      <div className="space-y-3">
+                        <div className="flex items-baseline justify-between">
+                          <div>
+                            <h3 className="text-base font-semibold text-white">Trackers &amp; Modules</h3>
+                            <p className="text-xs text-zinc-500">Built-in multi-object trackers and spatial analytics</p>
+                          </div>
+                          <span className="text-xs font-mono text-zinc-500">
+                            {components.filter((c: any) => c.category !== "detector" && matches(c)).length} built-in
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                          {components
+                            .filter((c: any) => c.category !== "detector" && matches(c))
+                            .map((comp: any) => (
+                              <button
+                                key={comp.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedComponent(comp);
+                                  setActiveTab("workspace");
+                                }}
+                                className="text-left rounded-2xl border border-white/[0.08] bg-[#121316] p-4 flex flex-col justify-between gap-3 transition-colors hover:border-white/[0.16]"
+                              >
+                                <div className="space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-[#0A84FF]/15 text-[#0A84FF]">
+                                      {comp.category.replace("_", " ")}
+                                    </span>
+                                    <span className="text-[10px] font-mono text-zinc-500">built-in</span>
+                                  </div>
+                                  <div className="text-[14px] font-semibold text-white truncate">{comp.name}</div>
+                                  <p className="text-[11.5px] text-zinc-400 leading-snug line-clamp-2">
+                                    {comp.description}
+                                  </p>
+                                </div>
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+                    )}
                   </>
                 );
               })()}
