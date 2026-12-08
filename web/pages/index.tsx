@@ -1827,45 +1827,42 @@ Capabilities:
         <meta name="description" content="Agentic Computer Vision Builder" />
       </Head>
 
-      {/* Google Flow Style Minimalist Dark Sidebar */}
-      <aside className={`bg-black border-r border-zinc-900 flex flex-col justify-between select-none shrink-0 h-full transition-all duration-300 z-20 ${
-        sidebarCollapsed ? "w-16" : "w-56"
+      {/* t3code-inspired Carbon Graphite Sidebar */}
+      <aside className={`bg-[#0c0c0f] border-r border-white/[0.07] flex flex-col justify-between select-none shrink-0 h-full transition-[width] duration-200 z-20 ${
+        sidebarCollapsed ? "w-14" : "w-56"
       }`}>
-        <div className="flex flex-col min-h-0 flex-1 pt-3.5">
+        <div className="flex flex-col min-h-0 flex-1 pt-3">
 
-          {/* VisionOps Branding & Beta Tag */}
-          <div className="px-3.5 mb-3 flex items-center justify-between">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-6 h-6 rounded-lg bg-zinc-800 border border-zinc-700/60 flex items-center justify-center shrink-0">
-                <Activity className="w-3.5 h-3.5 text-zinc-200" />
+          {/* VisionHarness Wordmark */}
+          <div className="px-3 mb-4 flex items-center justify-between h-8">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-6 h-6 rounded-md bg-white/[0.06] border border-white/[0.09] flex items-center justify-center shrink-0">
+                <Activity className="w-3.5 h-3.5 text-zinc-200" strokeWidth={1.75} />
               </div>
               {!sidebarCollapsed && (
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-sm font-semibold tracking-tight text-white truncate">VisionOps</span>
-                  <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded-md bg-zinc-800/80 text-zinc-400 border border-zinc-700/50 leading-none">
-                    beta
-                  </span>
-                </div>
+                <span className="text-[13px] font-medium tracking-[-0.01em] text-zinc-100 truncate">
+                  VisionHarness
+                </span>
               )}
             </div>
           </div>
 
-          {/* Minimal Navigation (2 options) */}
-          <div className="px-2.5 space-y-1">
+          {/* Primary Navigation */}
+          <div className="px-2 space-y-0.5">
             {/* Workspace / Live Stage */}
             <button
               onClick={() => {
                 setActiveTab("workspace");
                 setSelectedComponent(null);
               }}
-              className={`w-full flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-left ${
+              className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium transition-colors text-left border ${
                 activeTab === "workspace"
-                  ? "bg-zinc-800/90 text-white shadow-sm"
-                  : "text-zinc-400 hover:text-white hover:bg-zinc-900/60"
+                  ? "bg-white/[0.07] border-white/[0.08] text-zinc-100"
+                  : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]"
               }`}
               title="Workspace"
             >
-              <Cctv className="w-4 h-4 shrink-0 text-zinc-300" />
+              <Cctv className="w-4 h-4 shrink-0 text-zinc-400" strokeWidth={1.6} />
               {!sidebarCollapsed && <span className="truncate">Workspace</span>}
             </button>
 
@@ -1875,22 +1872,22 @@ Capabilities:
                 setActiveTab("alerts");
                 setSelectedComponent(null);
               }}
-              className={`w-full flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-left ${
+              className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium transition-colors text-left border ${
                 activeTab === "alerts"
-                  ? "bg-zinc-800/90 text-white shadow-sm"
-                  : "text-zinc-400 hover:text-white hover:bg-zinc-900/60"
+                  ? "bg-white/[0.07] border-white/[0.08] text-zinc-100"
+                  : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]"
               }`}
               title="Alerts & WhatsApp"
             >
-              <div className="relative">
-                <Bell className="w-4 h-4 shrink-0 text-zinc-300" />
-                <span className={`absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full ${waConnected ? "bg-white" : "bg-zinc-600"}`} />
+              <div className="relative shrink-0">
+                <Bell className="w-4 h-4 text-zinc-400" strokeWidth={1.6} />
+                <span className={`absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full ${waConnected ? "bg-emerald-400" : "bg-zinc-600"}`} />
               </div>
               {!sidebarCollapsed && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Alerts</span>
-                  <span className="text-[10px] font-mono text-zinc-400 uppercase bg-zinc-800/70 px-1.5 py-0.5 rounded">
-                    {detectionAlerts.length > 0 ? detectionAlerts.length : waConnected ? "Active" : "WA"}
+                  <span className="text-[11px] font-mono tabular-nums text-zinc-500">
+                    {detectionAlerts.length > 0 ? detectionAlerts.length : waConnected ? "on" : "off"}
                   </span>
                 </div>
               )}
@@ -1898,8 +1895,8 @@ Capabilities:
           </div>
         </div>
 
-        {/* Bottom Actions: Provider Settings, Trash & Collapse (Flow Style) */}
-        <div className="p-3 border-t border-zinc-900/90 space-y-1 shrink-0">
+        {/* Bottom Actions: Settings, Clear & Collapse */}
+        <div className="p-2 border-t border-white/[0.06] space-y-0.5 shrink-0">
           <button
             onClick={() => {
               setProviderFeedback(null);
@@ -1911,21 +1908,21 @@ Capabilities:
               refreshProviderStatus();
               setShowProviderModal(true);
             }}
-            className="w-full flex items-center gap-3.5 px-3 py-2 rounded-xl text-sm font-medium text-zinc-400 hover:text-white hover:bg-zinc-900/60 transition-colors text-left"
+            className="w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition-colors text-left"
             title="Server (Local / 24/7 VPS) & Agent Provider"
           >
-            <Settings className="w-4 h-4 shrink-0 text-zinc-400" />
+            <Settings className="w-4 h-4 shrink-0 text-zinc-500" strokeWidth={1.6} />
             {!sidebarCollapsed && (
               <div className="flex items-center justify-between flex-1 min-w-0 gap-1">
                 <span className="truncate">Settings</span>
                 <div className="flex items-center gap-1 shrink-0">
                   {serverMode === "remote" && (
-                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">
-                      VPS
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 leading-none">
+                      vps
                     </span>
                   )}
-                  <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-zinc-800/80 text-zinc-300">
-                    {activeProvider === "antigravity" ? "AGY" : activeProvider === "native" ? "Native" : "Pi"}
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.05] border border-white/[0.07] text-zinc-400 leading-none">
+                    {activeProvider === "antigravity" ? "agy" : activeProvider === "native" ? "native" : "pi"}
                   </span>
                 </div>
               </div>
@@ -1941,19 +1938,19 @@ Capabilities:
                 } catch {}
               }
             }}
-            className="w-full flex items-center gap-3.5 px-3 py-2 rounded-xl text-sm font-medium text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/60 transition-colors text-left"
-            title="Trash"
+            className="w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.04] transition-colors text-left"
+            title="Clear chat"
           >
-            <Trash className="w-4 h-4 shrink-0 text-zinc-500" />
-            {!sidebarCollapsed && <span>Trash</span>}
+            <Trash className="w-4 h-4 shrink-0 text-zinc-500" strokeWidth={1.6} />
+            {!sidebarCollapsed && <span>Clear chat</span>}
           </button>
 
           <button
             onClick={() => setSidebarCollapsed(c => !c)}
-            className="w-full flex items-center gap-3.5 px-3 py-2 rounded-xl text-sm font-medium text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/60 transition-colors text-left"
+            className="w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.04] transition-colors text-left"
             title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            <PanelLeftClose className={`w-4 h-4 shrink-0 text-zinc-500 transition-transform ${sidebarCollapsed ? "rotate-180" : ""}`} />
+            <PanelLeftClose className={`w-4 h-4 shrink-0 text-zinc-500 transition-transform ${sidebarCollapsed ? "rotate-180" : ""}`} strokeWidth={1.6} />
             {!sidebarCollapsed && <span>Collapse</span>}
           </button>
         </div>
@@ -2340,56 +2337,56 @@ Capabilities:
           <div className="flex-1 flex overflow-hidden w-full h-full">
             
             {/* Center Stage: Empty initially; displays Live CCTV Stream or Video when linked via chat */}
-            <div className="flex-1 flex flex-col bg-[#0b0c0e] overflow-hidden relative border-r border-[#1e2025]">
+            <div className="flex-1 flex flex-col bg-[#09090b] overflow-hidden relative">
               {isLiveConnected ? (
                 <>
                   {/* CCTV Live Control Bar */}
-                  <div className="h-12 border-b border-zinc-800/80 px-5 flex items-center justify-between bg-zinc-900/60 backdrop-blur-md shrink-0">
-                    <div className="flex items-center gap-3">
-                      <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-zinc-800 text-zinc-200 border border-zinc-700/60 font-mono text-[11px] font-semibold">
-                        <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-                        <span>LIVE</span>
+                  <div className="h-12 border-b border-white/[0.07] px-4 flex items-center justify-between bg-[#0c0c0f] shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 font-mono text-[11px] font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <span>Live</span>
                       </div>
-                      <span className="text-xs font-semibold text-zinc-100 tracking-wide">{liveCameraLabel}</span>
+                      <span className="text-[13px] font-medium text-zinc-200 truncate">{liveCameraLabel}</span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         onClick={() => setShowLiveGeometryEditor(v => !v)}
-                        className={`px-2.5 py-1 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                        className={`h-7 px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
                           showLiveGeometryEditor
-                            ? "bg-white text-black border-white"
-                            : "bg-zinc-800 hover:bg-zinc-700 border-zinc-700/80 text-zinc-200"
+                            ? "bg-zinc-100 text-zinc-950 border-zinc-100"
+                            : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300"
                         }`}
                       >
-                        <Sliders className="w-3 h-3" />
-                        <span>{showLiveGeometryEditor ? "Close Zone Editor" : "Draw Zone"}</span>
+                        <Sliders className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <span>{showLiveGeometryEditor ? "Done drawing" : "Draw zone"}</span>
                       </button>
                       <button
                         onClick={isTabSharing ? handleStopTabShare : handleStartTabShare}
-                        className={`px-2.5 py-1 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                        className={`h-7 px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
                           isTabSharing
-                            ? "bg-red-500/20 border-red-500/50 text-red-300 hover:bg-red-500/30"
-                            : "bg-zinc-800 hover:bg-zinc-700 border-zinc-700/80 text-zinc-200"
+                            ? "bg-red-500/15 border-red-500/35 text-red-300 hover:bg-red-500/25"
+                            : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300"
                         }`}
                       >
-                        <Video className="w-3 h-3" />
-                        <span>{isTabSharing ? "Stop Share" : "Share Tab"}</span>
+                        <Video className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <span>{isTabSharing ? "Stop share" : "Share tab"}</span>
                       </button>
                       <button
                         onClick={handleStopTabShare}
-                        className="px-2.5 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                        className="h-7 px-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
                         title="Stop monitoring and disconnect live stream"
                       >
-                        <Square className="w-3 h-3" />
+                        <Square className="w-3 h-3" strokeWidth={1.75} />
                         <span>Stop</span>
                       </button>
                       <button
                         onClick={() => setShowLiveConnectModal(true)}
-                        className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/80 text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                        className="h-7 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
                       >
-                        <RefreshCw className="w-3 h-3 text-zinc-400" />
-                        <span>Change Stream</span>
+                        <RefreshCw className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.6} />
+                        <span>Switch</span>
                       </button>
                     </div>
                   </div>
@@ -2465,43 +2462,40 @@ Capabilities:
               ) : (
                 /* Clean Empty Center Stage */
                 <div className="flex-1 flex flex-col items-center justify-center p-8 text-center select-none">
-                  <div className="w-12 h-12 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex items-center justify-center text-zinc-500 mb-4">
-                    <Cctv className="w-5 h-5" />
+                  <div className="w-11 h-11 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-zinc-400 mb-4">
+                    <Cctv className="w-5 h-5" strokeWidth={1.5} />
                   </div>
-                  <p className="text-sm font-medium text-zinc-300">No stream or video linked</p>
-                  <p className="text-xs text-zinc-500 mt-1 max-w-xs">
-                    Link a CCTV stream URL or upload a video in the chat on the right, or share any browser tab (like a YouTube live cam).
+                  <p className="text-[14px] font-medium text-zinc-200">No stream connected</p>
+                  <p className="text-[12.5px] text-zinc-500 mt-1.5 max-w-xs leading-relaxed">
+                    Paste an RTSP URL or attach a clip in chat, or share any browser tab as a live camera feed.
                   </p>
                   <button
                     onClick={handleStartTabShare}
-                    className="mt-4 px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold flex items-center gap-2 shadow transition-colors"
+                    className="mt-5 h-8 px-3.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-medium flex items-center gap-2 transition-colors"
                   >
-                    <Video className="w-3.5 h-3.5" />
-                    <span>Share Tab as Live Stream</span>
+                    <Video className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>Share tab as live stream</span>
                   </button>
                 </div>
               )}
             </div>
 
-            {/* Resizable Drag Handle */}
+            {/* Hairline Resizable Drag Rail */}
             <div
               onMouseDown={handleStartChatResize}
               title="Drag to resize chat"
-              className={`w-2 cursor-col-resize shrink-0 z-20 flex items-center justify-center transition-colors group ${
-                isResizingChat ? "bg-zinc-500/80" : "bg-zinc-900 hover:bg-zinc-600/70"
+              className={`w-1 cursor-col-resize shrink-0 z-20 transition-colors ${
+                isResizingChat ? "bg-zinc-400" : "bg-white/[0.06] hover:bg-white/[0.18]"
               }`}
-            >
-              <div className="w-0.5 h-10 rounded-full bg-zinc-700 group-hover:bg-zinc-300 transition-colors" />
-            </div>
+            />
 
-            {/* Right Sidebar: Dedicated Chat Window */}
+            {/* Right Sidebar: t3code-style Thread & Composer */}
             <div
               style={{ width: chatSidebarWidth }}
-              className="flex flex-col bg-zinc-900/90 border-l border-zinc-800 shrink-0 h-full overflow-hidden select-text selection:bg-blue-500/40 selection:text-white"
+              className="flex flex-col bg-[#0c0c0f] shrink-0 h-full overflow-hidden select-text selection:bg-white/20 selection:text-white"
             >
-              <div className="h-12 border-b border-zinc-800 px-3 flex items-center justify-between gap-2 bg-zinc-900 shrink-0">
+              <div className="h-12 border-b border-white/[0.07] px-3 flex items-center justify-between gap-2 bg-[#0c0c0f] shrink-0">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <Activity className="w-4 h-4 text-zinc-300 shrink-0" />
                   <select
                     value={activeSessionId}
                     onChange={e => {
@@ -2510,16 +2504,16 @@ Capabilities:
                     }}
                     title="Switch chat session"
                     style={{ colorScheme: "dark" }}
-                    className="bg-zinc-950 border border-zinc-800 hover:border-zinc-700 rounded-lg px-2 py-1 text-xs font-medium text-zinc-100 outline-none truncate max-w-[170px] cursor-pointer"
+                    className="bg-transparent hover:bg-white/[0.05] border border-transparent hover:border-white/[0.08] rounded-md px-2 py-1 text-[13px] font-medium text-zinc-200 outline-none truncate max-w-[190px] cursor-pointer transition-colors"
                   >
                     {sessions.map(s => (
-                      <option key={s.id} value={s.id} className="bg-zinc-900 text-zinc-100">
+                      <option key={s.id} value={s.id} className="bg-[#111115] text-zinc-100">
                         {s.name || s.id}
                       </option>
                     ))}
                   </select>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     onClick={() => {
                       if (isLiveConnected || isTabSharing) {
@@ -2528,20 +2522,20 @@ Capabilities:
                         handleNewLiveChat();
                       }
                     }}
-                    title="Start a new chat session"
-                    className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/80 text-[11px] font-medium text-zinc-200 flex items-center gap-1 transition-colors"
+                    title="New thread"
+                    className="h-7 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-300 flex items-center gap-1 transition-colors"
                   >
-                    <Plus className="w-3 h-3" />
+                    <Plus className="w-3.5 h-3.5" strokeWidth={1.6} />
                     <span>New</span>
                   </button>
                 </div>
               </div>
 
               {/* Chat Messages Feed */}
-              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
                 {messages.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-center px-4 text-zinc-500 space-y-2">
-                    <p className="text-xs text-zinc-400">Ask VisionHarness to connect a CCTV stream, share a browser tab, or set up tracking.</p>
+                  <div className="h-full flex flex-col items-center justify-center text-center px-6 text-zinc-500 space-y-1.5">
+                    <p className="text-[13px] text-zinc-400">Ask VisionHarness to connect a camera, draw a zone, or arm an alert.</p>
                   </div>
                 ) : (
                   messages.map(msg => (
@@ -2552,7 +2546,7 @@ Capabilities:
                       }`}
                     >
                       {msg.toolCalls && msg.toolCalls.length > 0 && (
-                        <div className="flex flex-col gap-1.5 w-full max-w-[94%]">
+                        <div className="flex flex-col gap-1.5 w-full">
                           {msg.toolCalls.map((tc: ToolCall, idx: number) => {
                             const tcKey = tc.id || `${msg.id}_${tc.name}_${idx}`;
                             const isExpanded = Boolean(expandedToolCalls[tcKey]);
@@ -2566,12 +2560,12 @@ Capabilities:
                             return (
                               <div
                                 key={tcKey}
-                                className={`rounded-xl border text-xs overflow-hidden transition-colors ${
+                                className={`rounded-lg border text-xs overflow-hidden transition-colors ${
                                   tc.status === "error"
-                                    ? "bg-red-950/30 border-red-800/60"
+                                    ? "bg-red-950/25 border-red-500/30"
                                     : tc.status === "calling"
-                                    ? "bg-zinc-900/90 border-zinc-700/80"
-                                    : "bg-zinc-900/70 border-zinc-800/90"
+                                    ? "bg-[#121216] border-white/[0.12]"
+                                    : "bg-[#101014] border-white/[0.07]"
                                 }`}
                               >
                                 <button
@@ -2582,70 +2576,70 @@ Capabilities:
                                       [tcKey]: !prev[tcKey],
                                     }))
                                   }
-                                  className="w-full px-2.5 py-2 flex items-start gap-2 text-left hover:bg-zinc-800/40 transition-colors"
+                                  className="w-full px-2.5 py-2 flex items-start gap-2 text-left hover:bg-white/[0.03] transition-colors"
                                 >
                                   <span className="mt-0.5 shrink-0">
                                     {tc.status === "calling" ? (
-                                      <Loader2 className="w-3.5 h-3.5 text-zinc-300 animate-spin" />
+                                      <Loader2 className="w-3.5 h-3.5 text-zinc-400 animate-spin" strokeWidth={1.75} />
                                     ) : tc.status === "error" ? (
-                                      <AlertCircle className="w-3.5 h-3.5 text-red-400" />
+                                      <AlertCircle className="w-3.5 h-3.5 text-red-400" strokeWidth={1.75} />
                                     ) : (
-                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400/90" strokeWidth={1.75} />
                                     )}
                                   </span>
                                   <div className="min-w-0 flex-1">
                                     <div className="flex items-center justify-between gap-2">
-                                      <span className="font-medium text-zinc-200 truncate">
+                                      <span className="text-[12.5px] font-medium text-zinc-200 truncate">
                                         {summary.title}
                                       </span>
                                       <div className="flex items-center gap-1.5 shrink-0">
                                         {durationLabel && (
-                                          <span className="text-[10px] font-mono text-zinc-500">
+                                          <span className="text-[11px] font-mono tabular-nums text-zinc-500">
                                             {durationLabel}
                                           </span>
                                         )}
                                         {isExpanded ? (
-                                          <ChevronDown className="w-3 h-3 text-zinc-500" />
+                                          <ChevronDown className="w-3.5 h-3.5 text-zinc-500" strokeWidth={1.6} />
                                         ) : (
-                                          <ChevronRight className="w-3 h-3 text-zinc-500" />
+                                          <ChevronRight className="w-3.5 h-3.5 text-zinc-500" strokeWidth={1.6} />
                                         )}
                                       </div>
                                     </div>
                                     {summary.detail && (
                                       <div
                                         className={`text-[11px] font-mono truncate mt-0.5 ${
-                                          tc.status === "error" ? "text-red-300" : "text-zinc-400"
+                                          tc.status === "error" ? "text-red-300" : "text-zinc-500"
                                         }`}
                                       >
                                         {summary.detail}
                                       </div>
                                     )}
                                     {summary.warnings && summary.warnings.length > 0 && (
-                                      <div className="mt-1 flex items-start gap-1 text-[10px] text-amber-300/90">
-                                        <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                                      <div className="mt-1 flex items-start gap-1 text-[11px] text-amber-300/90">
+                                        <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" strokeWidth={1.75} />
                                         <span>{summary.warnings[0]}</span>
                                       </div>
                                     )}
                                   </div>
                                 </button>
                                 {isExpanded && (
-                                  <div className="px-2.5 pb-2.5 pt-1.5 border-t border-zinc-800/80 bg-black/40 space-y-2 font-mono text-[10px]">
+                                  <div className="px-2.5 pb-2.5 pt-2 border-t border-white/[0.06] bg-[#09090b] space-y-2 font-mono text-[11px]">
                                     {tc.args && Object.keys(tc.args).length > 0 && (
                                       <div>
-                                        <div className="text-zinc-500 uppercase tracking-wider mb-0.5">
-                                          Input ({tc.name})
+                                        <div className="text-zinc-500 mb-1">
+                                          Input · {tc.name}
                                         </div>
-                                        <pre className="text-zinc-300 whitespace-pre-wrap break-all max-h-32 overflow-y-auto bg-zinc-950/80 p-1.5 rounded-md border border-zinc-800/80">
+                                        <pre className="text-zinc-300 whitespace-pre-wrap break-all max-h-32 overflow-y-auto bg-[#0f0f13] p-2 rounded-md border border-white/[0.06]">
                                           {JSON.stringify(tc.args, null, 2)}
                                         </pre>
                                       </div>
                                     )}
                                     {tc.output !== undefined && (
                                       <div>
-                                        <div className="text-zinc-500 uppercase tracking-wider mb-0.5">
+                                        <div className="text-zinc-500 mb-1">
                                           Output
                                         </div>
-                                        <pre className="text-zinc-300 whitespace-pre-wrap break-all max-h-48 overflow-y-auto bg-zinc-950/80 p-1.5 rounded-md border border-zinc-800/80">
+                                        <pre className="text-zinc-300 whitespace-pre-wrap break-all max-h-48 overflow-y-auto bg-[#0f0f13] p-2 rounded-md border border-white/[0.06]">
                                           {typeof tc.output === "string"
                                             ? tc.output
                                             : JSON.stringify(tc.output, null, 2)}
@@ -2661,18 +2655,18 @@ Capabilities:
                       )}
                       {(msg.text || msg.sender === "user") && (
                       <div
-                        className={`rounded-2xl px-3.5 py-2.5 text-sm max-w-[92%] leading-relaxed selection:bg-blue-500/40 selection:text-white ${
+                        className={
                           msg.sender === "user"
-                            ? "bg-white text-black font-medium shadow selection:bg-blue-500/30 selection:text-black"
-                            : "bg-zinc-800/80 text-zinc-100 border border-zinc-700/60 shadow-sm"
-                        }`}
+                            ? "rounded-xl px-3.5 py-2 text-[13.5px] leading-relaxed max-w-[88%] bg-white/[0.07] border border-white/[0.09] text-zinc-100"
+                            : "w-full px-0.5 py-0.5 vh-prose"
+                        }
                       >
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
                           {msg.text}
                         </ReactMarkdown>
                       </div>
                       )}
-                      <span className="text-[10px] font-mono text-zinc-500 px-1">
+                      <span className="text-[10.5px] font-mono tabular-nums text-zinc-600 px-0.5">
                         {msg.timestamp}
                       </span>
                     </div>
@@ -2681,21 +2675,21 @@ Capabilities:
                 <div ref={chatEndRef} />
               </div>
 
-              {/* Right Sidebar Prompt Box + Video Upload */}
-              <div className="p-3 border-t border-zinc-800 bg-zinc-900 shrink-0">
+              {/* t3code-style Prompt Composer */}
+              <div className="p-3 border-t border-white/[0.07] bg-[#0c0c0f] shrink-0">
                 <form
                   onSubmit={handleSendPrompt}
-                  className="bg-zinc-800/70 border border-zinc-700/80 rounded-xl p-2.5 space-y-2 focus-within:border-zinc-400 transition-colors shadow-inner"
+                  className="bg-[#111115] border border-white/[0.09] rounded-xl p-2.5 space-y-2 focus-within:border-white/[0.22] transition-colors"
                 >
                   {videoFile && (
-                    <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-zinc-900/90 border border-zinc-700/60 text-[11px] text-zinc-300">
-                      <span className="truncate">{videoFile.name}</span>
+                    <div className="flex items-center justify-between px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11.5px] text-zinc-300">
+                      <span className="truncate font-mono">{videoFile.name}</span>
                       <button
                         type="button"
                         onClick={() => setVideoFile(null)}
-                        className="text-zinc-500 hover:text-white ml-2"
+                        className="text-zinc-500 hover:text-zinc-200 ml-2"
                       >
-                        <X className="w-3 h-3" />
+                        <X className="w-3.5 h-3.5" strokeWidth={1.6} />
                       </button>
                     </div>
                   )}
@@ -2709,22 +2703,27 @@ Capabilities:
                       }
                     }}
                     rows={2}
-                    placeholder="Paste a CCTV URL, attach a video, or describe what to track..."
-                    className="w-full bg-transparent border-none outline-none text-sm text-zinc-100 placeholder-zinc-500 resize-none px-1 selection:bg-blue-500/40 selection:text-white"
+                    placeholder="Ask VisionHarness or paste a CCTV URL..."
+                    className="w-full bg-transparent border-none outline-none text-[13.5px] leading-relaxed text-zinc-100 placeholder-zinc-500 resize-none px-1"
                   />
-                  <div className="flex items-center justify-between pt-1 border-t border-zinc-700/50">
-                    <label className="cursor-pointer p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-700/60 transition-colors" title="Attach video">
-                      <Paperclip className="w-3.5 h-3.5" />
-                      <input
-                        type="file"
-                        accept="video/*"
-                        className="hidden"
-                        onChange={e => {
-                          const f = e.target.files?.[0];
-                          if (f) setVideoFile(f);
-                        }}
-                      />
-                    </label>
+                  <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.06]">
+                    <div className="flex items-center gap-1.5">
+                      <label className="cursor-pointer h-7 w-7 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors" title="Attach video">
+                        <Paperclip className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <input
+                          type="file"
+                          accept="video/*"
+                          className="hidden"
+                          onChange={e => {
+                            const f = e.target.files?.[0];
+                            if (f) setVideoFile(f);
+                          }}
+                        />
+                      </label>
+                      <span className="text-[10.5px] font-mono text-zinc-600 hidden sm:inline">
+                        Enter to send
+                      </span>
+                    </div>
                     {isPlanning ? (
                       <button
                         type="button"
@@ -2732,19 +2731,19 @@ Capabilities:
                           agentAbortRef.current?.abort();
                           setIsPlanning(false);
                         }}
-                        className="px-3 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-semibold flex items-center gap-1.5 transition-all"
+                        className="h-7 px-2.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/35 text-red-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
                       >
-                        <Square className="w-3 h-3" />
+                        <Square className="w-3 h-3" strokeWidth={1.75} />
                         <span>Stop</span>
                       </button>
                     ) : (
                       <button
                         type="submit"
                         disabled={!prompt.trim() && !videoFile}
-                        className="px-3 py-1 rounded-lg bg-white hover:bg-zinc-200 text-black text-xs font-semibold flex items-center gap-1.5 transition-all disabled:opacity-40 shadow"
+                        className="h-7 px-3 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-35"
                       >
                         <span>Send</span>
-                        <Send className="w-3 h-3" />
+                        <Send className="w-3 h-3" strokeWidth={1.75} />
                       </button>
                     )}
                   </div>
@@ -2760,30 +2759,30 @@ Capabilities:
       {showProviderModal && (
         <div
           onClick={() => setShowProviderModal(false)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <div
             onClick={e => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl bg-black border border-zinc-800 shadow-2xl overflow-hidden"
+            className="w-full max-w-lg rounded-2xl bg-[#0c0c0f] border border-white/[0.09] shadow-2xl overflow-hidden"
           >
-            <div className="px-5 pt-5 pb-4 flex items-start justify-between gap-3 border-b border-zinc-900">
+            <div className="px-5 pt-4 pb-3.5 flex items-start justify-between gap-3 border-b border-white/[0.07]">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-center shrink-0">
-                  <Settings className="w-4 h-4 text-zinc-200" />
+                <div className="w-8 h-8 rounded-lg bg-white/[0.05] border border-white/[0.08] flex items-center justify-center shrink-0">
+                  <Settings className="w-4 h-4 text-zinc-300" strokeWidth={1.6} />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-white tracking-tight">Agent Provider &amp; Auth</h3>
+                  <h3 className="text-[14px] font-medium text-zinc-100">Settings</h3>
                   <p className="text-xs text-zinc-500 mt-0.5">
-                    Bring your own Antigravity subscription (ACP) or API key (BYOK).
+                    Server connection, Antigravity subscription (ACP), and API keys
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setShowProviderModal(false)}
-                className="p-1 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900 transition-colors"
+                className="p-1 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors"
                 aria-label="Close"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={1.6} />
               </button>
             </div>
 
@@ -3042,15 +3041,15 @@ Capabilities:
               )}
             </div>
 
-            <div className="px-5 py-3 bg-black border-t border-zinc-900 flex items-center justify-between gap-2">
-              <span className="text-[10px] font-mono text-zinc-600 truncate">
+            <div className="px-5 py-3 bg-[#0c0c0f] border-t border-white/[0.07] flex items-center justify-between gap-2">
+              <span className="text-[11px] font-mono text-zinc-600 truncate">
                 {providerInfo?.env_path || ".env"}
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowProviderModal(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900 transition-colors"
+                  className="h-7 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05] transition-colors"
                 >
                   Close
                 </button>
@@ -3058,7 +3057,7 @@ Capabilities:
                   type="button"
                   disabled={providerSaving}
                   onClick={() => handleSaveProviderConfig(activeProvider)}
-                  className="px-3.5 py-1.5 rounded-lg bg-white text-black hover:bg-zinc-200 disabled:opacity-50 text-xs font-semibold transition-colors"
+                  className="h-7 px-3.5 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-50 text-xs font-medium transition-colors"
                 >
                   {providerSaving ? "Saving..." : `Use ${activeProvider === "antigravity" ? "Antigravity" : activeProvider === "native" ? "Native" : "Pi"}`}
                 </button>
