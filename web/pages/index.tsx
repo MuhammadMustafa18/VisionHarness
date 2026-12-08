@@ -310,13 +310,6 @@ export default function VisionHarnessApp() {
     } catch {}
   };
 
-  useEffect(() => {
-    if (activeTab !== "wall") return;
-    refreshLiveWall();
-    const t = window.setInterval(refreshLiveWall, 3000);
-    return () => window.clearInterval(t);
-  }, [activeTab]);
-
   const refreshNotifConfig = async () => {
     try {
       const res = await apiFetch("/api/notifications/config", { cache: "no-store" });
@@ -431,6 +424,13 @@ export default function VisionHarnessApp() {
   const [liveStreamUrl, setLiveStreamUrl] = useState("output/demo_vlm_hud_video.mp4");
   const [liveInputUrl, setLiveInputUrl] = useState("");
   const [isLiveConnected, setIsLiveConnected] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== "wall" && !isLiveConnected) return;
+    refreshLiveWall();
+    const t = window.setInterval(refreshLiveWall, 3000);
+    return () => window.clearInterval(t);
+  }, [activeTab, isLiveConnected]);
   const [isLiveConnecting, setIsLiveConnecting] = useState(false);
   const [isLiveFullscreen, setIsLiveFullscreen] = useState(false);
   const [showLiveGeometryEditor, setShowLiveGeometryEditor] = useState(false);
@@ -693,6 +693,12 @@ export default function VisionHarnessApp() {
   const [showLiveConnectModal, setShowLiveConnectModal] = useState(false);
   const [liveCameraLabel, setLiveCameraLabel] = useState("CAM-01: Live Camera Feed");
   const [liveFps, setLiveFps] = useState(0.0);
+  const [liveHealthStatus, setLiveHealthStatus] = useState<"online" | "reconnecting" | "offline">("online");
+  const [liveFrameAgeSec, setLiveFrameAgeSec] = useState(0);
+  const [liveDetectorClasses, setLiveDetectorClasses] = useState<string[]>(["person"]);
+  const [showClassDropdown, setShowClassDropdown] = useState(false);
+  const [newClassInput, setNewClassInput] = useState("");
+  const [updatingClasses, setUpdatingClasses] = useState(false);
   const [liveActiveTracks, setLiveActiveTracks] = useState(0);
   const [liveZoneFootfall, setLiveZoneFootfall] = useState(0);
   const [liveCurrentInside, setLiveCurrentInside] = useState(0);
@@ -1065,7 +1071,7 @@ Capabilities:
 
     const interval = setInterval(async () => {
       try {
-        const res = await apiFetch(`/api/live/${activeSessionId}/telemetry`);
+        const res = await apiFetch(`/api/live/${activeSessionId}/telemetry`, { cache: "no-store" });
         if (res.ok) {
           const t = await res.json();
           if (t.is_running) {
@@ -1075,13 +1081,68 @@ Capabilities:
             setLiveCurrentInside(t.current_inside || 0);
             setLiveInCount(t.in_count || 0);
             setLiveOutCount(t.out_count || 0);
+            const age = typeof t.last_frame_age_sec === "number" ? t.last_frame_age_sec : 0;
+            setLiveFrameAgeSec(age);
+            if (!t.is_connected || t.health_status === "offline") {
+              setLiveHealthStatus("offline");
+            } else if (t.health_status === "reconnecting" || age >= 4.0) {
+              setLiveHealthStatus("reconnecting");
+            } else {
+              setLiveHealthStatus("online");
+            }
+            if (Array.isArray(t.detector_classes) && t.detector_classes.length > 0) {
+              setLiveDetectorClasses(t.detector_classes);
+            }
+          } else {
+            setLiveHealthStatus("offline");
           }
+        } else {
+          setLiveHealthStatus("offline");
         }
-      } catch (e) {}
+      } catch (e) {
+        setLiveHealthStatus("offline");
+      }
     }, 600);
 
     return () => clearInterval(interval);
   }, [isLiveWorkspace, isLiveConnected, activeSessionId]);
+
+  const handleUpdateDetectorClasses = async (nextClasses: string[]) => {
+    const cleaned = Array.from(
+      new Set(nextClasses.map(c => c.trim().toLowerCase()).filter(Boolean))
+    );
+    if (cleaned.length === 0) return;
+    setUpdatingClasses(true);
+    setLiveDetectorClasses(cleaned);
+    const baseSpec = workspaceState.spec || {};
+    const updatedSpec = {
+      id: baseSpec.id || `live_${activeSessionId}`,
+      name: liveCameraLabel || baseSpec.name || "Live CCTV Stream",
+      detector: {
+        ...(baseSpec.detector || { model: "yolo11n.pt", confidence: 0.25 }),
+        classes: cleaned,
+      },
+      tracker: baseSpec.tracker || { tracker_type: "bytetrack" },
+      zones: baseSpec.zones || [],
+      lines: baseSpec.lines || [],
+    };
+    setWorkspaceState(prev => ({
+      ...prev,
+      spec: { ...(prev.spec || {}), ...updatedSpec },
+    }));
+    try {
+      await apiFetch(`/api/live/${activeSessionId}/update-spec`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updatedSpec),
+      });
+      refreshLiveWall();
+    } catch (err) {
+      console.warn("Failed to update live classes:", err);
+    } finally {
+      setUpdatingClasses(false);
+    }
+  };
 
   const handleNewLiveChat = () => {
     const newId = `wf_live_${Date.now()}`;
@@ -2727,7 +2788,7 @@ Capabilities:
                         />
                       </div>
                     ) : (
-                    <div className="relative w-full max-w-4xl max-h-[78vh] aspect-[16/9] rounded-2xl overflow-hidden bg-black border border-zinc-800 shadow-2xl flex items-center justify-center">
+                    <div className="relative w-full max-w-4xl max-h-[78vh] aspect-[16/9] rounded-2xl overflow-hidden bg-black border border-white/[0.1] shadow-2xl flex items-center justify-center">
                       <img
                         src={apiUrl(`/api/live/${activeSessionId}/feed?t=${liveFeedNonce}`)}
                         alt="Live Stream Feed"
@@ -2738,6 +2799,175 @@ Capabilities:
                         }}
                         className="w-full h-full object-cover select-none"
                       />
+
+                      {/* Top-Left: Accurate Stream Health Pill (Live / Reconnecting / Offline) */}
+                      <div
+                        title={
+                          liveHealthStatus === "online"
+                            ? `Receiving live frames (${liveFps} fps)`
+                            : liveHealthStatus === "reconnecting"
+                            ? `No fresh frame for ${liveFrameAgeSec}s — reconnecting`
+                            : "Stream disconnected"
+                        }
+                        className={`absolute top-3.5 left-3.5 h-8 px-3 rounded-full flex items-center gap-2 text-xs font-medium shadow-lg select-none ${
+                          liveHealthStatus === "online"
+                            ? "bg-white/95 text-zinc-950"
+                            : "bg-zinc-900/80 backdrop-blur-xl border border-white/[0.14] text-zinc-200"
+                        }`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            liveHealthStatus === "online"
+                              ? "bg-[#FF3B30]"
+                              : liveHealthStatus === "reconnecting"
+                              ? "bg-amber-400 animate-pulse"
+                              : "bg-zinc-500"
+                          }`}
+                        />
+                        <span>
+                          {liveHealthStatus === "online"
+                            ? "Live"
+                            : liveHealthStatus === "reconnecting"
+                            ? "Reconnecting"
+                            : "Offline"}
+                        </span>
+                        {liveHealthStatus === "online" && liveFps > 0 && (
+                          <span className="text-[11px] font-mono tabular-nums text-zinc-500">
+                            {liveFps}fps
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Top-Right: Active Classes Liquid Glass Dropdown + Add Class */}
+                      <div className="absolute top-3.5 right-3.5 z-20">
+                        <button
+                          type="button"
+                          onClick={() => setShowClassDropdown(v => !v)}
+                          className="h-8 px-3 rounded-full bg-zinc-900/70 hover:bg-zinc-900/85 backdrop-blur-xl border border-white/[0.16] text-xs font-medium text-zinc-100 flex items-center gap-2 shadow-lg transition-colors"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-zinc-300" strokeWidth={1.75} />
+                          <span className="max-w-[160px] truncate">
+                            {liveDetectorClasses.length <= 2
+                              ? liveDetectorClasses.join(", ")
+                              : `${liveDetectorClasses.length} classes`}
+                          </span>
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                              showClassDropdown ? "rotate-180" : ""
+                            }`}
+                            strokeWidth={1.75}
+                          />
+                        </button>
+
+                        {showClassDropdown && (
+                          <div
+                            onClick={e => e.stopPropagation()}
+                            className="mt-2 w-64 rounded-2xl p-3 vh-liquid-glass space-y-2.5 shadow-2xl"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] font-medium text-zinc-400">
+                                Active detector classes
+                              </span>
+                              {updatingClasses && (
+                                <Loader2 className="w-3 h-3 text-zinc-400 animate-spin" />
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5">
+                              {liveDetectorClasses.map(cls => (
+                                <span
+                                  key={cls}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.1] border border-white/[0.12] text-[11.5px] font-medium text-zinc-100"
+                                >
+                                  <span>{cls}</span>
+                                  {liveDetectorClasses.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateDetectorClasses(
+                                          liveDetectorClasses.filter(c => c !== cls)
+                                        )
+                                      }
+                                      className="text-zinc-400 hover:text-white transition-colors"
+                                      title={`Remove ${cls}`}
+                                    >
+                                      <X className="w-3 h-3" strokeWidth={1.75} />
+                                    </button>
+                                  )}
+                                </span>
+                              ))}
+                            </div>
+
+                            <form
+                              onSubmit={e => {
+                                e.preventDefault();
+                                if (!newClassInput.trim()) return;
+                                const added = newClassInput
+                                  .split(",")
+                                  .map(s => s.trim())
+                                  .filter(Boolean);
+                                setNewClassInput("");
+                                handleUpdateDetectorClasses([...liveDetectorClasses, ...added]);
+                              }}
+                              className="flex items-center gap-1.5 pt-1 border-t border-white/[0.08]"
+                            >
+                              <input
+                                type="text"
+                                value={newClassInput}
+                                onChange={e => setNewClassInput(e.target.value)}
+                                placeholder="Add class (e.g. car, dog)"
+                                className="flex-1 h-7 px-2.5 rounded-lg bg-black/50 border border-white/[0.1] focus:border-white/[0.25] text-xs text-zinc-100 placeholder-zinc-500 outline-none"
+                              />
+                              <button
+                                type="submit"
+                                disabled={!newClassInput.trim() || updatingClasses}
+                                title="Add class"
+                                className="w-7 h-7 rounded-lg bg-[#0A84FF] hover:bg-[#007AFF] disabled:opacity-40 text-white flex items-center justify-center shrink-0 transition-colors"
+                              >
+                                <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+                              </button>
+                            </form>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Bottom-Left: Connected Streams Switcher Pill (Apple Home style) */}
+                      <div className="absolute bottom-3.5 left-3.5 z-10 max-w-[calc(100%-2rem)]">
+                        <div className="inline-flex items-center gap-1 p-1 rounded-full bg-zinc-900/70 backdrop-blur-xl border border-white/[0.14] shadow-xl overflow-x-auto max-w-full">
+                          {(liveWallStreams.length > 0
+                            ? liveWallStreams
+                            : [
+                                {
+                                  session_id: activeSessionId,
+                                  camera_label: liveCameraLabel || "Live Stream",
+                                },
+                              ]
+                          ).map((cam: any) => {
+                            const isActiveCam = cam.session_id === activeSessionId;
+                            return (
+                              <button
+                                key={cam.session_id}
+                                type="button"
+                                onClick={() => {
+                                  if (cam.session_id !== activeSessionId) {
+                                    setActiveSessionId(cam.session_id);
+                                    setLiveCameraLabel(cam.camera_label || cam.session_id);
+                                    setLiveFeedNonce(Date.now());
+                                    setShowClassDropdown(false);
+                                  }
+                                }}
+                                className={`h-7 px-3.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
+                                  isActiveCam
+                                    ? "bg-white/95 text-zinc-950 shadow-sm"
+                                    : "text-zinc-200 hover:text-white hover:bg-white/[0.08]"
+                                }`}
+                              >
+                                {cam.camera_label || cam.session_id}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
                     )}
                   </div>
