@@ -1,0 +1,48 @@
+services:
+  visionharness-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.vps
+    container_name: visionharness-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - VISIONHARNESS_DATA_DIR=/data
+      - PI_BRIDGE_URL=http://visionharness-bridge:8787
+      - VISIONHARNESS_USE_PI=1
+      - PI_BRIDGE_REQUIRED=0
+    ports:
+      - "${VISIONHARNESS_BIND_HOST:-0.0.0.0}:8000:8000"
+    volumes:
+      - ./vps-data:/data
+    command: ["uvicorn", "visionharness.server:app", "--host", "0.0.0.0", "--port", "8000"]
+
+  visionharness-bridge:
+    build:
+      context: .
+      dockerfile: Dockerfile.vps
+    container_name: visionharness-bridge
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - VISIONHARNESS_DATA_DIR=/data
+      - PI_BRIDGE_PORT=8787
+      - VISIONHARNESS_API_URL=http://visionharness-backend:8000
+    volumes:
+      - ./vps-data:/data
+    command: ["node", "services/pi-bridge/server.js"]
+    depends_on:
+      - visionharness-backend
+
+  # Optional Cloudflare Tunnel for zero-port-forwarding HTTPS access:
+  #   CLOUDFLARE_TUNNEL_TOKEN=... docker compose -f docker-compose.vps.yml --profile tunnel up -d
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: visionharness-tunnel
+    restart: unless-stopped
+    profiles: ["tunnel"]
+    command: ["tunnel", "--no-autoupdate", "run", "--token", "${CLOUDFLARE_TUNNEL_TOKEN:-}"]
+    depends_on:
+      - visionharness-backend
