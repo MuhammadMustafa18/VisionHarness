@@ -91,5 +91,6 @@ services/whatsapp-bridge/auth_info_baileys/
 sessions/
 vps-data/
 images/
+.agents/skills/
 bash.exe.stackdump
 *.stackdump
