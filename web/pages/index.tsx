@@ -2100,7 +2100,7 @@ Capabilities:
 
       {/* macOS Finder-style Liquid Glass Sidebar Nav (solid rest of app) */}
       <aside className={`relative overflow-hidden vh-sidebar-glass flex flex-col justify-between select-none shrink-0 h-full transition-[width] duration-200 z-20 ${
-        sidebarCollapsed ? "w-14" : "w-56"
+        sidebarCollapsed ? "w-16" : "w-60"
       }`}>
         {/* Subtle ambient tint behind sidebar glass so refraction has depth */}
         <div
@@ -2118,14 +2118,14 @@ Capabilities:
           {/* VisionHarness Wordmark (draggable titlebar region in desktop) */}
           <div
             data-tauri-drag-region
-            className="px-3 h-11 mb-2 border-b border-white/[0.06] flex items-center justify-between shrink-0"
+            className="px-4 h-14 mb-2 flex items-center justify-between shrink-0"
           >
-            <div data-tauri-drag-region className="flex items-center gap-2.5 min-w-0">
-              <div className="w-6 h-6 rounded-md bg-white/[0.06] border border-white/[0.09] flex items-center justify-center shrink-0 pointer-events-none">
-                <Activity className="w-3.5 h-3.5 text-zinc-200" strokeWidth={1.75} />
+            <div data-tauri-drag-region className="flex items-center gap-3 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-white/[0.08] border border-white/[0.1] flex items-center justify-center shrink-0 pointer-events-none">
+                <Activity className="w-4 h-4 text-zinc-200" strokeWidth={1.75} />
               </div>
               {!sidebarCollapsed && (
-                <span className="text-[13px] font-medium tracking-[-0.01em] text-zinc-100 truncate pointer-events-none">
+                <span className="text-[14px] font-medium tracking-[-0.01em] text-zinc-100 truncate pointer-events-none">
                   VisionHarness
                 </span>
               )}
@@ -2133,17 +2133,22 @@ Capabilities:
           </div>
 
           {/* Primary Navigation */}
-          <div className="px-2 space-y-0.5">
+          <div className="px-3 space-y-1.5">
+            {!sidebarCollapsed && (
+              <div className="px-3 pb-1 text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
+                Monitoring
+              </div>
+            )}
             {/* Workspace / Live Stage */}
             <button
               onClick={() => {
                 setActiveTab("workspace");
                 setSelectedComponent(null);
               }}
-              className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium transition-colors text-left border ${
+              className={`w-full h-9 flex items-center gap-3 px-3 rounded-xl text-[13.5px] font-medium transition-colors text-left border ${
                 activeTab === "workspace"
-                  ? "bg-white/[0.07] border-white/[0.08] text-zinc-100"
-                  : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]"
+                  ? "bg-white/[0.09] border-white/[0.1] text-zinc-100"
+                  : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]"
               }`}
               title="Workspace"
             >
@@ -2158,10 +2163,10 @@ Capabilities:
                 setSelectedComponent(null);
                 refreshLiveWall();
               }}
-              className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium transition-colors text-left border ${
+              className={`w-full h-9 flex items-center gap-3 px-3 rounded-xl text-[13.5px] font-medium transition-colors text-left border ${
                 activeTab === "wall"
-                  ? "bg-white/[0.07] border-white/[0.08] text-zinc-100"
-                  : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]"
+                  ? "bg-white/[0.09] border-white/[0.1] text-zinc-100"
+                  : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]"
               }`}
               title="Multi-camera live wall"
             >
@@ -2186,10 +2191,10 @@ Capabilities:
                 setForegroundToastAlert(null);
                 setSelectedComponent(null);
               }}
-              className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium transition-colors text-left border ${
+              className={`w-full h-9 flex items-center gap-3 px-3 rounded-xl text-[13.5px] font-medium transition-colors text-left border ${
                 activeTab === "alerts"
-                  ? "bg-white/[0.07] border-white/[0.08] text-zinc-100"
-                  : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]"
+                  ? "bg-white/[0.09] border-white/[0.1] text-zinc-100"
+                  : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]"
               }`}
               title="Alerts & Notifications"
             >
@@ -2215,8 +2220,8 @@ Capabilities:
           </div>
         </div>
 
-        {/* Bottom Actions: Settings, Clear & Collapse */}
-        <div className="p-2 border-t border-white/[0.06] space-y-0.5 shrink-0">
+        {/* Bottom Actions: Theme, Settings, Clear & Collapse */}
+        <div className="p-3 border-t border-white/[0.06] space-y-1 shrink-0">
           <button
             onClick={() => handleChangeTheme(theme === "dark" ? "light" : "dark")}
             className="w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition-colors text-left"
