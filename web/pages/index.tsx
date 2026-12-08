@@ -3204,12 +3204,12 @@ Capabilities:
               )}
             </div>
 
-            {/* Hairline Resizable Drag Rail */}
+            {/* Invisible Resizable Drag Rail (highlights only on hover/drag) */}
             <div
               onMouseDown={handleStartChatResize}
               title="Drag to resize chat"
-              className={`w-1 cursor-col-resize shrink-0 z-20 transition-colors ${
-                isResizingChat ? "bg-zinc-400" : "bg-white/[0.06] hover:bg-white/[0.18]"
+              className={`w-1.5 cursor-col-resize shrink-0 z-20 transition-colors ${
+                isResizingChat ? "bg-white/[0.2]" : "bg-transparent hover:bg-white/[0.12]"
               }`}
             />
 
