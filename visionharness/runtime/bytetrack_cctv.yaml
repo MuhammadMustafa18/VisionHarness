@@ -1,8 +1,8 @@
-# ByteTrack config tuned for overhead / partially-occluded live CCTV feeds
+# ByteTrack config tuned for overhead / distant / partially-occluded live CCTV feeds
 tracker_type: bytetrack
-track_high_thresh: 0.20
-track_low_thresh: 0.08
-new_track_thresh: 0.20
+track_high_thresh: 0.15
+track_low_thresh: 0.05
+new_track_thresh: 0.15
 track_buffer: 60
 match_thresh: 0.85
 fuse_score: True

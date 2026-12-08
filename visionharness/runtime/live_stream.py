@@ -80,7 +80,7 @@ class LiveCameraWorker:
         self.last_jpeg_bytes: Optional[bytes] = None
         self._frame_seq = 0
         self._last_processed_seq = -1
-        self.live_imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "480"))
+        self.live_imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "640"))
         
         # Telemetry metrics
         self.fps = 0.0
