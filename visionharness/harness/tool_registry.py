@@ -1,0 +1,359 @@
+"""Native ToolRegistry registering all VisionOps tools with schema validation and timing."""
+
+import time
+from typing import Any, Dict, List, Optional
+
+from visionharness.agent.tools import execute_vision_tool
+from visionharness.harness.types import ToolCall, ToolResult, ToolSpec
+
+
+def _default_executor(tool_name: str, tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
+    return execute_vision_tool(tool_name, tool_input, workspace)
+
+
+class ToolRegistry:
+    """Central registry and executor for all VisionOps domain tools."""
+
+    def __init__(self) -> None:
+        self._tools: Dict[str, ToolSpec] = {}
+        self._register_default_tools()
+
+    def register(self, spec: ToolSpec) -> None:
+        self._tools[spec.name] = spec
+
+    def get(self, name: str) -> Optional[ToolSpec]:
+        return self._tools.get(name)
+
+    def list_tool_names(self) -> List[str]:
+        return list(self._tools.keys())
+
+    def to_anthropic_tools(self) -> List[Dict[str, Any]]:
+        return [spec.to_anthropic_dict() for spec in self._tools.values()]
+
+    def execute(self, call: ToolCall, workspace: Dict[str, Any]) -> ToolResult:
+        """Validate required fields, execute tool handler, measure timing, and trap errors."""
+        spec = self._tools.get(call.name)
+        if not spec:
+            return ToolResult(
+                tool_call_id=call.id,
+                name=call.name,
+                output={"error": f"Unknown tool '{call.name}'. Available tools: {', '.join(self.list_tool_names())}"},
+                duration_ms=0.0,
+                is_error=True,
+            )
+
+        args = call.input if isinstance(call.input, dict) else {}
+        missing = [f for f in spec.required_fields if args.get(f) in (None, "")]
+        if missing:
+            return ToolResult(
+                tool_call_id=call.id,
+                name=call.name,
+                output={"error": f"Missing required parameter(s) for '{call.name}': {', '.join(missing)}"},
+                duration_ms=0.0,
+                is_error=True,
+            )
+
+        t0 = time.perf_counter()
+        try:
+            output = spec.handler(call.name, args, workspace)
+            if not isinstance(output, dict):
+                output = {"result": output}
+            elapsed = round((time.perf_counter() - t0) * 1000.0, 2)
+            is_err = bool(output.get("error"))
+            return ToolResult(
+                tool_call_id=call.id,
+                name=call.name,
+                output=output,
+                duration_ms=elapsed,
+                is_error=is_err,
+            )
+        except Exception as exc:
+            elapsed = round((time.perf_counter() - t0) * 1000.0, 2)
+            return ToolResult(
+                tool_call_id=call.id,
+                name=call.name,
+                output={"error": f"Tool '{call.name}' raised {type(exc).__name__}: {exc}"},
+                duration_ms=elapsed,
+                is_error=True,
+            )
+
+    def _register_default_tools(self) -> None:
+        specs = [
+            ToolSpec(
+                name="discover_cameras",
+                description="Auto-discover IP/CCTV cameras on the local Wi-Fi/LAN using ONVIF WS-Discovery and port scanning (554, 8080, 8554). Call when the user asks to find or scan for cameras.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "timeout_sec": {"type": "number", "description": "ONVIF discovery timeout in seconds (default 1.8)"},
+                        "scan_subnet": {"type": "boolean", "description": "Also scan local /24 subnet for camera ports (default true)"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="connect_camera_auto",
+                description="Automatically probe common RTSP/HTTP paths for a camera IP (with optional brand, username, password) and connect the live stream on the first working URL.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "ip": {"type": "string", "description": "Camera IP address on the local network (e.g. 192.168.1.42)"},
+                        "username": {"type": "string", "description": "Camera username (e.g. admin)"},
+                        "password": {"type": "string", "description": "Camera password"},
+                        "brand": {
+                            "type": "string",
+                            "enum": ["auto", "hikvision", "dahua", "tapo", "reolink", "ipwebcam", "generic"],
+                            "description": "Camera brand hint",
+                        },
+                        "session_id": {"type": "string", "description": "Optional live stream session ID"},
+                    },
+                    "required": ["ip"],
+                },
+                required_fields=["ip"],
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="manage_live_stream",
+                description="Connect, fetch real-time telemetry (fps, active_tracks, unique_tracks, detector_classes, in_count, out_count, total_entered, current_inside), update WorkflowSpec, or stop a live RTSP/IP/tab-share stream.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "action": {
+                            "type": "string",
+                            "enum": ["telemetry", "status", "connect", "update_spec", "stop"],
+                            "description": "Action to perform on the live stream",
+                        },
+                        "session_id": {"type": "string", "description": "Live stream session ID"},
+                        "stream_url": {"type": "string", "description": "RTSP, HTTP-MJPEG URL, or webcam index ('0')"},
+                        "spec": {"type": "object", "description": "Partial or full WorkflowSpec for update_spec"},
+                    },
+                    "required": ["action"],
+                },
+                required_fields=["action"],
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="set_alert_rule",
+                description="Arm or clear a real-time object detection alert rule on the active live stream. Saves annotated screenshots to the Alerts tab when matching COCO classes appear.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "action": {"type": "string", "enum": ["set", "clear"], "description": "Arm ('set') or disarm ('clear') the alert rule"},
+                        "classes": {"type": "array", "items": {"type": "string"}, "description": "COCO class names to alert on, e.g. ['person'], ['car'], ['umbrella']"},
+                        "cooldown_sec": {"type": "number", "description": "Minimum seconds between alerts (default 10)"},
+                        "min_confidence": {"type": "number", "description": "Minimum detection confidence 0.1-0.99 (default 0.55)"},
+                        "min_consecutive_frames": {"type": "integer", "description": "Consecutive frames required before firing alert (default 3)"},
+                        "min_duration_sec": {"type": "number", "description": "Minimum seconds object must stay continuously visible before alerting (e.g. 10 for 'stays for 10s')"},
+                        "max_alerts": {"type": "integer", "description": "Optional max alerts to fire before auto-disarming (e.g. 5 for 'first 5 people')"},
+                        "zone_only": {"type": "boolean", "description": "If true, only trigger alerts for objects inside the active drawn polygon zone"},
+                        "line_trigger": {"type": "string", "enum": ["in", "out", "both"], "description": "Trigger alert on directional line crossing ('in', 'out', or 'both')"},
+                        "min_count": {"type": "integer", "description": "Minimum simultaneous matching objects required to trigger (default 1, e.g. 4 for '4+ people')"},
+                        "alert_on_absence": {"type": "boolean", "description": "If true, trigger when matching objects are ABSENT / below min_count (e.g. 'no person for 20s')"},
+                        "active_hours": {
+                            "type": "object",
+                            "description": "Optional schedule window when alerts are active, e.g. {'start': '22:00', 'end': '06:00'} for after-hours",
+                            "properties": {
+                                "start": {"type": "string", "description": "Start time (e.g. '22:00' or '10:00 PM')"},
+                                "end": {"type": "string", "description": "End time (e.g. '06:00' or '6:00 AM')"},
+                            },
+                        },
+                        "label": {"type": "string", "description": "Human-readable rule label"},
+                        "session_id": {"type": "string", "description": "Optional live stream session ID"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="list_alerts",
+                description="List recent real-time detection alerts (with timestamps, classes, counts, and screenshot URLs), optionally filtered by session_id or object_class.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "session_id": {"type": "string", "description": "Filter by stream session ID"},
+                        "object_class": {"type": "string", "description": "Filter by detected class, e.g. 'person'"},
+                        "limit": {"type": "integer", "description": "Max alerts to return (default 20)"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="query_events",
+                description="Query timestamped live crossing/detection events (new_track, line_in, line_out) within an optional time window (e.g. end_time='4:55 PM') and optional object_class.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "object_class": {"type": "string", "description": "Filter by COCO class, e.g. 'bottle', 'person', 'car'"},
+                        "event_type": {"type": "string", "enum": ["new_track", "line_in", "line_out"]},
+                        "start_time": {"type": "string", "description": "Optional start time, e.g. '2:00 PM' or '14:00'"},
+                        "end_time": {"type": "string", "description": "Optional end time, e.g. '4:55 PM' or '16:55'"},
+                        "session_id": {"type": "string", "description": "Optional stream session ID"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="vlm_ground_scene",
+                description="Inspect sample frames from video footage using VLM to ground scene perspective, observe objects, and propose spatial polygon zones or crossing lines. Call at most once per video.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "video_path": {"type": "string", "description": "Path to the video file"},
+                        "goal": {"type": "string", "description": "User tracking objective"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="get_scene_grounding",
+                description="Retrieve previously grounded scene analysis (detected objects, proposed zones/lines, perspective) for the active session without re-running VLM.",
+                input_schema={"type": "object", "properties": {}},
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="open_geometry_editor",
+                description="Open or display the interactive visual geometry editor directly on the video in the user's interface.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "video_path": {"type": "string", "description": "Path to the video footage"},
+                        "geometry_type": {"type": "string", "enum": ["polygon", "line"]},
+                        "proposed_zones": {"type": "array", "items": {"type": "object"}, "description": "Optional polygon zones to pre-populate"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="get_geometry_history",
+                description="Query current geometry coordinates, original VLM proposal, and user edit history diff for the active video.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "description": "'current_geometry', 'edit_diff', or 'full_history'"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="search_hf_models",
+                description="Search Hugging Face Hub for proven lightweight Ultralytics YOLO (.pt / .onnx) models by keyword (e.g. 'ppe', 'fire smoke', 'license plate', 'forklift', 'weapon') sorted by downloads. Use when the user asks to detect something outside the 80 COCO classes.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Search keyword, e.g. 'ppe', 'fire smoke', 'license plate', 'forklift'"},
+                        "limit": {"type": "integer", "description": "Max models to return (default 6)"},
+                    },
+                    "required": ["query"],
+                },
+                required_fields=["query"],
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="load_custom_model",
+                description="Download (if needed, max 150MB) and hot-swap a Hugging Face YOLO .pt/.onnx model OR open-vocabulary YOLO-World ('yolov8s-worldv2.pt') with arbitrary custom classes onto the active live stream.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "mode": {"type": "string", "enum": ["huggingface", "yolo_world", "local"], "description": "'huggingface' to load from HF repo_id, 'yolo_world' for instant zero-training open-vocabulary classes, or 'local' for a cached path"},
+                        "repo_id": {"type": "string", "description": "Hugging Face repo ID (e.g. 'killuminati1/construction-ppe-yolov8') when mode='huggingface'"},
+                        "filename": {"type": "string", "description": "Optional specific .pt/.onnx filename inside the HF repo"},
+                        "local_path": {"type": "string", "description": "Local model path when mode='local'"},
+                        "classes": {"type": "array", "items": {"type": "string"}, "description": "Target classes to detect (required for mode='yolo_world', optional filter for huggingface)"},
+                        "session_id": {"type": "string", "description": "Optional live stream session ID"},
+                    },
+                    "required": ["mode"],
+                },
+                required_fields=["mode"],
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="search_components",
+                description="Search verified computer vision modules (YOLO detectors, ByteTrack/BoT-SORT trackers, supervision annotators).",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "category": {"type": "string", "description": "detector, tracker, filter, or sink"},
+                        "query": {"type": "string", "description": "Search keyword e.g. yolo, bytetrack"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="run_pipeline",
+                description="Execute YOLO detection + ByteTrack tracking on the full video using the confirmed WorkflowSpec. Only call when user confirms or asks to run.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "video_path": {"type": "string", "description": "Path to the video file"},
+                        "spec": {"type": "object", "description": "WorkflowSpec configuration object"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="query_inference_results",
+                description="Query prior offline pipeline execution metrics, counts, peak occupancy, zone analytics, and FPS for this workspace.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Metric to check, e.g. total_people, peak_occupancy, fps"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="inspect_video_metadata",
+                description="Probe a video file's resolution, FPS, frame count, duration, codec, and file size.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "video_path": {"type": "string", "description": "Path to the video file"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="extract_frame",
+                description="Extract a JPEG frame from a video at a given timestamp (seconds) or frame index.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "video_path": {"type": "string", "description": "Path to the video file"},
+                        "timestamp_sec": {"type": "number", "description": "Timestamp in seconds"},
+                        "frame_index": {"type": "integer", "description": "Exact frame index"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="manage_workflows",
+                description="List, load, or save reusable WorkflowSpec JSON files in the workflows directory.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "action": {"type": "string", "enum": ["list", "get", "save"]},
+                        "workflow_id": {"type": "string", "description": "Workflow ID for action='get'"},
+                        "spec": {"type": "object", "description": "WorkflowSpec for action='save'"},
+                    },
+                    "required": ["action"],
+                },
+                required_fields=["action"],
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="send_whatsapp_alert",
+                description="Send a WhatsApp security notification (with optional snapshot image) via the local Baileys bridge.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "message": {"type": "string", "description": "Alert message text"},
+                        "image_path": {"type": "string", "description": "Optional path to snapshot image"},
+                        "to": {"type": "string", "description": "Optional recipient JID or phone number"},
+                    },
+                    "required": ["message"],
+                },
+                required_fields=["message"],
+                handler=_default_executor,
+            ),
+        ]
+        for spec in specs:
+            self.register(spec)
