@@ -955,6 +955,7 @@ class LiveCameraWorker:
                 "unique_tracks": len(self.unique_track_ids),
                 "model": self._loaded_model_name or (self.spec.detector.model if self.spec and self.spec.detector else ""),
                 "detector_classes": list(self.spec.detector.classes or []) if self.spec and self.spec.detector else [],
+                "detector_confidence": float(self.spec.detector.confidence) if self.spec and self.spec.detector else 0.25,
                 "zone_names": list(self.polygon_zone_names),
                 "rules_count": len(self.alert_rules),
                 "alert_rules": list(self.alert_rules),

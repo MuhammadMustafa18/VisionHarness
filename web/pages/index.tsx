@@ -732,6 +732,7 @@ export default function VisionHarnessApp() {
   const [liveFrameAgeSec, setLiveFrameAgeSec] = useState(0);
   const [liveDetectorClasses, setLiveDetectorClasses] = useState<string[]>(["person"]);
   const [liveDetectorConfidence, setLiveDetectorConfidence] = useState<number>(0.25);
+  const isDraggingConfidenceRef = useRef(false);
   const [showClassDropdown, setShowClassDropdown] = useState(false);
   const [newClassInput, setNewClassInput] = useState("");
   const [updatingClasses, setUpdatingClasses] = useState(false);
@@ -1196,6 +1197,9 @@ Capabilities:
             }
             if (Array.isArray(t.detector_classes) && t.detector_classes.length > 0) {
               setLiveDetectorClasses(t.detector_classes);
+            }
+            if (typeof t.detector_confidence === "number" && !isDraggingConfidenceRef.current) {
+              setLiveDetectorConfidence(t.detector_confidence);
             }
           } else {
             setLiveHealthStatus("offline");
@@ -3131,22 +3135,33 @@ Capabilities:
                                 max={0.95}
                                 step={0.05}
                                 value={liveDetectorConfidence}
+                                onMouseDown={() => {
+                                  isDraggingConfidenceRef.current = true;
+                                }}
+                                onTouchStart={() => {
+                                  isDraggingConfidenceRef.current = true;
+                                }}
                                 onChange={e => {
                                   const val = parseFloat(e.target.value);
                                   setLiveDetectorConfidence(val);
                                 }}
-                                onMouseUp={e =>
+                                onMouseUp={e => {
+                                  isDraggingConfidenceRef.current = false;
                                   pushLiveDetectorSpec(
                                     liveDetectorClasses,
                                     parseFloat((e.target as HTMLInputElement).value)
-                                  )
-                                }
-                                onTouchEnd={e =>
+                                  );
+                                }}
+                                onTouchEnd={e => {
+                                  isDraggingConfidenceRef.current = false;
                                   pushLiveDetectorSpec(
                                     liveDetectorClasses,
                                     parseFloat((e.target as HTMLInputElement).value)
-                                  )
-                                }
+                                  );
+                                }}
+                                onBlur={() => {
+                                  isDraggingConfidenceRef.current = false;
+                                }}
                                 className="w-full accent-[#0A84FF] cursor-pointer h-1.5"
                               />
                             </div>
