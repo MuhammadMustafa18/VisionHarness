@@ -129,6 +129,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const q = searchQuery.trim().toLowerCase();
   const agyInstalled = Boolean(providerInfo?.antigravity?.installed);
+  const agyAuthenticated = Boolean(providerInfo?.antigravity?.authenticated);
+  const agyAuthMessage = providerInfo?.antigravity?.auth_message || "";
   const agyVersion = providerInfo?.antigravity?.version || "";
   const agyBinary = providerInfo?.antigravity?.binary || "agy";
   const byokConfigured = Boolean(
@@ -158,10 +160,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       id: "antigravity",
       name: "Antigravity",
       version: agyVersion ? `v${agyVersion}` : undefined,
-      subtitle: agyInstalled
-        ? "Authenticated · Google account (ACP)"
-        : "Not found · Install agy CLI",
-      ok: agyInstalled,
+      subtitle: !agyInstalled
+        ? "Not found · Install agy CLI"
+        : agyAuthenticated
+        ? "Signed in · Google account (ACP)"
+        : "Sign-in required · Click to authenticate",
+      ok: agyInstalled && agyAuthenticated,
       icon: <Sparkles className="w-4 h-4 text-blue-400" strokeWidth={1.6} />,
     },
     {
@@ -426,10 +430,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <div className="space-y-1.5 pb-4 border-b border-white/[0.06]">
                           <div className="text-xs font-medium text-zinc-300">Status</div>
                           <div className="flex items-center gap-2 text-xs">
-                            {agyInstalled ? (
+                            {agyInstalled && agyAuthenticated ? (
                               <>
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" strokeWidth={1.75} />
-                                <span className="text-zinc-200">Detected · Ready over ACP</span>
+                                <span className="text-emerald-300">Signed in · Ready over ACP</span>
+                              </>
+                            ) : agyInstalled ? (
+                              <>
+                                <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" strokeWidth={1.75} />
+                                <span className="text-amber-300">Installed · Sign-in or verification required</span>
                               </>
                             ) : (
                               <>
@@ -439,9 +448,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             )}
                           </div>
                           <p className="text-[11.5px] text-zinc-500 leading-relaxed">
-                            {agyInstalled
-                              ? "Spawns your local agy CLI over Agent Client Protocol (ACP) with all 19 VisionOps MCP tools attached."
-                              : "Could not find the Antigravity CLI ('agy') on PATH. Install agy or switch to Pi Agent (BYOK)."}
+                            {agyAuthMessage ||
+                              (agyInstalled
+                                ? "Spawns your local agy CLI over Agent Client Protocol (ACP) with all 19 VisionOps MCP tools attached."
+                                : "Could not find the Antigravity CLI ('agy') on PATH. Install agy or switch to Pi Agent (BYOK).")}
                           </p>
                         </div>
 
@@ -476,9 +486,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 type="button"
                                 onClick={onAgyLogin}
                                 disabled={!agyInstalled}
-                                className="h-8 px-3 rounded-lg bg-zinc-100 hover:bg-white disabled:opacity-40 text-zinc-950 text-xs font-medium transition-colors"
+                                className={`h-8 px-3 rounded-lg disabled:opacity-40 text-xs font-medium transition-colors ${
+                                  agyAuthenticated
+                                    ? "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-zinc-200"
+                                    : "bg-zinc-100 hover:bg-white text-zinc-950"
+                                }`}
                               >
-                                Sign in with Google
+                                {agyAuthenticated ? "Switch account" : "Sign in with Google"}
                               </button>
                             </div>
                           </div>
