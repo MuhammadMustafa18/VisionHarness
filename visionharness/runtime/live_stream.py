@@ -623,8 +623,7 @@ class LiveCameraWorker:
             for lz, lza in zip(self.line_zones, self.line_annotators):
                 annotated = lza.annotate(frame=annotated, line_counter=lz)
 
-            # Render In-Video Telemetry HUD (Top-Left)
-            self._render_hud(annotated)
+            # (Top-left telemetry HUD card removed — UI renders clean Liquid Glass status & overlays)
 
             # Multi-rule real-time evaluation (per-zone binding, per-track dwell time, VLM verify, MP4 clip)
             with self.lock:
