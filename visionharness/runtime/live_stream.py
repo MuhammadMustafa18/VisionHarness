@@ -34,7 +34,6 @@ from visionharness.core.live_state import (
 )
 from visionharness.agent.grounding import ground_scene_with_vlm
 from visionharness.runtime.model_pool import ModelPool, SharedModelHandle
-from visionharness.runtime.annotators import draw_dotted_detections
 from visionharness.runtime.vlm_verifier import verify_alert_frame
 from visionharness.runtime.notifier import (
     dispatch_alert_notifications,
@@ -282,26 +281,9 @@ class LiveCameraWorker:
         self.model = handle.model
         self._loaded_model_name = handle.model_name
         
-        crop_blue = sv.Color.from_hex("#0A84FF")
-        trace_blue = sv.Color.from_hex("#38BDF8")
-        self.box_annotator = sv.BoxCornerAnnotator(
-            color=crop_blue,
-            thickness=2,
-            corner_length=12,
-        )
-        self.label_annotator = sv.LabelAnnotator(
-            color=crop_blue,
-            text_color=sv.Color.WHITE,
-            text_scale=0.38,
-            text_thickness=1,
-            text_padding=3,
-            border_radius=4,
-        )
-        self.trace_annotator = sv.TraceAnnotator(
-            color=trace_blue,
-            trace_length=24,
-            thickness=1,
-        )
+        self.box_annotator = sv.BoxAnnotator(thickness=2)
+        self.label_annotator = sv.LabelAnnotator(text_scale=0.45, text_padding=4)
+        self.trace_annotator = sv.TraceAnnotator(trace_length=30, thickness=2)
 
         self._setup_geometry()
 
@@ -620,7 +602,9 @@ class LiveCameraWorker:
 
             if self.trace_annotator and detections.tracker_id is not None:
                 annotated = self.trace_annotator.annotate(scene=annotated, detections=detections)
-            if len(detections) > 0:
+            if self.box_annotator:
+                annotated = self.box_annotator.annotate(scene=annotated, detections=detections)
+            if self.label_annotator and len(detections) > 0:
                 labels = []
                 for idx_l in range(len(detections)):
                     cls_name = primary_cls
@@ -630,11 +614,7 @@ class LiveCameraWorker:
                         labels.append(f"{cls_name} #{int(detections.tracker_id[idx_l])}")
                     else:
                         labels.append(cls_name)
-                annotated = draw_dotted_detections(
-                    scene=annotated,
-                    detections=detections,
-                    labels=labels,
-                )
+                annotated = self.label_annotator.annotate(scene=annotated, detections=detections, labels=labels)
 
             # Polygon / Line overlays (red polygon on breach, emerald when clear)
             for pz, (pza_clear, pza_breach) in zip(self.polygon_zones, self.polygon_annotators):
