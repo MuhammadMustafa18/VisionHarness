@@ -3936,12 +3936,43 @@ Capabilities:
                       <Video className="w-4 h-4 text-zinc-400 shrink-0" />
                       <span className="truncate">{workspaceState.video_name || "Linked Video"}</span>
                     </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openConnectModal("replace")}
+                        className="h-7 px-2.5 rounded-lg bg-[#0A84FF] hover:bg-[#007AFF] text-white text-[11px] font-medium transition-colors"
+                      >
+                        Connect Live Stream
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWorkspaceState(prev => ({
+                            ...prev,
+                            video_url: undefined,
+                            video_name: undefined,
+                          }))
+                        }
+                        title="Close video and return to stream setup"
+                        className="h-7 px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 text-xs flex items-center gap-1 transition-colors"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Close</span>
+                      </button>
+                    </div>
                   </div>
                   <div className="flex-1 flex items-center justify-center p-6 overflow-hidden">
                     <video
                       key={workspaceState.video_url}
                       src={workspaceState.video_url}
                       controls
+                      onError={() =>
+                        setWorkspaceState(prev => ({
+                          ...prev,
+                          video_url: undefined,
+                          video_name: undefined,
+                        }))
+                      }
                       className="w-full max-w-4xl max-h-[78vh] rounded-2xl bg-black border border-zinc-800 shadow-2xl"
                     />
                   </div>
