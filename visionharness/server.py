@@ -777,11 +777,13 @@ async def live_mjpeg_feed(session_id: str, request: Request):
         raise HTTPException(status_code=404, detail="Live stream not found or not active.")
 
     async def frame_generator():
+        last_jpeg = None
         while worker.is_running and not SHUTDOWN_EVENT.is_set():
             if await request.is_disconnected():
                 break
             jpeg = worker.get_latest_jpeg()
-            if jpeg:
+            if jpeg and jpeg is not last_jpeg:
+                last_jpeg = jpeg
                 yield (b"--frame\r\n"
                        b"Content-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n")
             await asyncio.sleep(0.04)
