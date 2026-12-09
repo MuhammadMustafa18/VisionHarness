@@ -407,6 +407,8 @@ function buildVisionTools(workspaceRef) {
           verify_prompt: Type.Optional(Type.String({ description: "Optional two-stage VLM verification question to suppress false positives before firing" })),
           record_clip: Type.Optional(Type.Boolean({ description: "Record a pre+post event MP4 clip alongside the snapshot (default true)" })),
           unique_tracks_only: Type.Optional(Type.Boolean({ description: "If true, fire at most once per unique track_id (ideal for 'every unique person')" })),
+          require_overlap_class: Type.Optional(Type.String({ description: "Box-in-box pairing: only match if overlapping a box of this class" })),
+          missing_overlap_class: Type.Optional(Type.String({ description: "Box-in-box negative pairing: only match if NOT overlapping a box of this class (e.g. 'helmet' on 'person')" })),
           label: Type.Optional(Type.String({ description: "Human-readable rule label" })),
           session_id: Type.Optional(Type.String({ description: "Optional live stream session ID" })),
         }),

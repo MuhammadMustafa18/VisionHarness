@@ -160,6 +160,10 @@ class LiveCameraWorker:
             for c in r.get("classes") or []:
                 if c not in union_classes:
                     union_classes.append(c)
+            for extra_key in ("require_overlap_class", "missing_overlap_class"):
+                extra = r.get(extra_key)
+                if extra and extra not in union_classes:
+                    union_classes.append(extra)
         if union_classes:
             self.spec.detector.classes = union_classes
 
@@ -181,6 +185,8 @@ class LiveCameraWorker:
         verify_prompt: Optional[str] = None,
         record_clip: bool = True,
         unique_tracks_only: bool = False,
+        require_overlap_class: Optional[str] = None,
+        missing_overlap_class: Optional[str] = None,
         append: bool = False,
         rule_id: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -211,6 +217,8 @@ class LiveCameraWorker:
             "verify_prompt": clean_verify,
             "record_clip": bool(record_clip),
             "unique_tracks_only": bool(unique_tracks_only),
+            "require_overlap_class": require_overlap_class.strip().lower() if isinstance(require_overlap_class, str) and require_overlap_class.strip() else None,
+            "missing_overlap_class": missing_overlap_class.strip().lower() if isinstance(missing_overlap_class, str) and missing_overlap_class.strip() else None,
         }
         with self.lock:
             if not append:
@@ -844,15 +852,37 @@ class LiveCameraWorker:
                 matched: List[str] = []
                 matched_tids: List[int] = []
                 unique_only = bool(rule.get("unique_tracks_only", False))
+                req_ov = rule.get("require_overlap_class")
+                miss_ov = rule.get("missing_overlap_class")
                 if detections.class_id is not None and len(detections.class_id) > 0:
                     confs = detections.confidence if detections.confidence is not None else [1.0] * len(detections.class_id)
                     tids = detections.tracker_id
+                    xyxys = detections.xyxy
+
+                    def _boxes_overlap(b1, b2) -> bool:
+                        ix1 = max(float(b1[0]), float(b2[0]))
+                        iy1 = max(float(b1[1]), float(b2[1]))
+                        ix2 = min(float(b1[2]), float(b2[2]))
+                        iy2 = min(float(b1[3]), float(b2[3]))
+                        return ix2 > ix1 and iy2 > iy1
+
+                    ov_boxes = []
+                    ov_target = req_ov or miss_ov
+                    if ov_target:
+                        for j_d, cid_j in enumerate(detections.class_id):
+                            if str(self.model.names.get(int(cid_j), "")).lower() == ov_target:
+                                ov_boxes.append(xyxys[j_d])
+
                     for idx_d, (cid, conf) in enumerate(zip(detections.class_id, confs)):
                         if use_zone_mask and active_zone_mask is not None:
                             if idx_d >= len(active_zone_mask) or not active_zone_mask[idx_d]:
                                 continue
                         cname = str(self.model.names.get(int(cid), "")).lower()
                         if cname in target_set and float(conf) >= min_conf:
+                            if req_ov and not any(_boxes_overlap(xyxys[idx_d], ob) for ob in ov_boxes):
+                                continue
+                            if miss_ov and any(_boxes_overlap(xyxys[idx_d], ob) for ob in ov_boxes):
+                                continue
                             tid_int = int(tids[idx_d]) if tids is not None and idx_d < len(tids) else None
                             if unique_only and tid_int is not None and tid_int in st["track_alerted"]:
                                 continue

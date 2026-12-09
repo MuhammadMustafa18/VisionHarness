@@ -162,6 +162,8 @@ class ToolRegistry:
                         "verify_prompt": {"type": "string", "description": "Optional two-stage VLM verification question to filter false positives before firing (e.g. 'Is a person actually climbing the fence or missing a hard hat?')"},
                         "record_clip": {"type": "boolean", "description": "If true (default), record a ~14s pre+post event MP4 clip alongside the alert snapshot"},
                         "unique_tracks_only": {"type": "boolean", "description": "If true, fire at most once per unique tracked object ID (prevents repeat alerts on the same stationary person/object)"},
+                        "require_overlap_class": {"type": "string", "description": "Box-in-box pairing: only match primary class if a box of this class overlaps it (e.g. 'bicycle')"},
+                        "missing_overlap_class": {"type": "string", "description": "Box-in-box negative pairing: only match primary class if NO box of this class overlaps it (e.g. 'helmet' on 'person')"},
                         "label": {"type": "string", "description": "Human-readable rule label"},
                         "session_id": {"type": "string", "description": "Optional live stream session ID"},
                     },
