@@ -1217,6 +1217,9 @@ Capabilities:
       setIsLiveConnected(true);
       setShowLiveConnectModal(false);
       setActiveTab("workspace");
+      if (Array.isArray(data?.spec?.detector?.classes) && data.spec.detector.classes.length > 0) {
+        setLiveDetectorClasses(data.spec.detector.classes);
+      }
       refreshLiveWall();
       if (data.snapshot_url) {
         setLiveSnapshotUrl(apiUrl(`${data.snapshot_url}`));
@@ -1344,6 +1347,37 @@ Capabilities:
             }
             if (typeof t.detector_confidence === "number" && !isDraggingConfidenceRef.current) {
               setLiveDetectorConfidence(t.detector_confidence);
+            }
+            if (t.model || (Array.isArray(t.detector_classes) && t.detector_classes.length > 0)) {
+              setWorkspaceState(prev => {
+                const curDet = prev.spec?.detector || {};
+                const nextModel = t.model || curDet.model;
+                const nextClasses = Array.isArray(t.detector_classes) && t.detector_classes.length > 0
+                  ? t.detector_classes
+                  : curDet.classes;
+                const nextConf = typeof t.detector_confidence === "number"
+                  ? t.detector_confidence
+                  : curDet.confidence;
+                if (
+                  curDet.model === nextModel &&
+                  JSON.stringify(curDet.classes) === JSON.stringify(nextClasses) &&
+                  curDet.confidence === nextConf
+                ) {
+                  return prev;
+                }
+                return {
+                  ...prev,
+                  spec: {
+                    ...(prev.spec || {}),
+                    detector: {
+                      ...curDet,
+                      model: nextModel,
+                      classes: nextClasses,
+                      confidence: nextConf,
+                    },
+                  },
+                };
+              });
             }
           } else {
             setLiveHealthStatus("offline");
