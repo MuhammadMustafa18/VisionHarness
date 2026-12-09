@@ -406,6 +406,7 @@ function buildVisionTools(workspaceRef) {
           ),
           verify_prompt: Type.Optional(Type.String({ description: "Optional two-stage VLM verification question to suppress false positives before firing" })),
           record_clip: Type.Optional(Type.Boolean({ description: "Record a pre+post event MP4 clip alongside the snapshot (default true)" })),
+          unique_tracks_only: Type.Optional(Type.Boolean({ description: "If true, fire at most once per unique track_id (ideal for 'every unique person')" })),
           label: Type.Optional(Type.String({ description: "Human-readable rule label" })),
           session_id: Type.Optional(Type.String({ description: "Optional live stream session ID" })),
         }),

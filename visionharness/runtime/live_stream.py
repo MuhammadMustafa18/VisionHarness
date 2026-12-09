@@ -175,6 +175,7 @@ class LiveCameraWorker:
         active_hours: Optional[Dict[str, str]] = None,
         verify_prompt: Optional[str] = None,
         record_clip: bool = True,
+        unique_tracks_only: bool = False,
         append: bool = False,
         rule_id: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -204,6 +205,7 @@ class LiveCameraWorker:
             "active_hours": active_hours if isinstance(active_hours, dict) and active_hours.get("start") and active_hours.get("end") else None,
             "verify_prompt": clean_verify,
             "record_clip": bool(record_clip),
+            "unique_tracks_only": bool(unique_tracks_only),
         }
         with self.lock:
             if not append:
@@ -417,6 +419,7 @@ class LiveCameraWorker:
         self.polygon_zones = []
         self.polygon_zone_names = []
         self.polygon_annotators = []
+        self.ignore_zones = []
         self.line_zones = []
         self.line_annotators = []
 
@@ -437,6 +440,19 @@ class LiveCameraWorker:
                 self.polygon_zones.append(pz)
                 self.polygon_zone_names.append((z.name or f"zone_{idx_z + 1}").strip().lower())
                 self.polygon_annotators.append((pza_clear, pza_breach))
+
+        # Ignore / exclusion masks (detections centered inside are suppressed)
+        if getattr(self.spec, "ignore_zones", None):
+            for iz in self.spec.ignore_zones:
+                pts = np.array(
+                    [[int(pt.x * w) if pt.x <= 1.0 else int(pt.x),
+                      int(pt.y * h) if pt.y <= 1.0 else int(pt.y)] for pt in iz.polygon],
+                    dtype=np.int32,
+                )
+                if len(pts) >= 3:
+                    self.ignore_zones.append(
+                        sv.PolygonZone(polygon=pts, triggering_anchors=[sv.Position.CENTER])
+                    )
 
         # Line crossing counters
         if self.spec.lines:
@@ -590,6 +606,16 @@ class LiveCameraWorker:
                 )[0]
 
             detections = sv.Detections.from_ultralytics(results)
+
+            # Suppress detections inside ignore/exclusion masks
+            if self.ignore_zones and len(detections) > 0:
+                keep = np.ones(len(detections), dtype=bool)
+                for iz in self.ignore_zones:
+                    masked = iz.trigger(detections=detections)
+                    if masked is not None:
+                        keep &= ~np.asarray(masked, dtype=bool)
+                detections = detections[keep]
+
             active_tids = []
             primary_cls = (self.spec.detector.classes[0] if self.spec and self.spec.detector and self.spec.detector.classes else "object")
             if detections.tracker_id is not None:
@@ -737,6 +763,7 @@ class LiveCameraWorker:
 
                 matched: List[str] = []
                 matched_tids: List[int] = []
+                unique_only = bool(rule.get("unique_tracks_only", False))
                 if detections.class_id is not None and len(detections.class_id) > 0:
                     confs = detections.confidence if detections.confidence is not None else [1.0] * len(detections.class_id)
                     tids = detections.tracker_id
@@ -746,9 +773,12 @@ class LiveCameraWorker:
                                 continue
                         cname = str(self.model.names.get(int(cid), "")).lower()
                         if cname in target_set and float(conf) >= min_conf:
+                            tid_int = int(tids[idx_d]) if tids is not None and idx_d < len(tids) else None
+                            if unique_only and tid_int is not None and tid_int in st["track_alerted"]:
+                                continue
                             matched.append(cname)
-                            if tids is not None and idx_d < len(tids):
-                                matched_tids.append(int(tids[idx_d]))
+                            if tid_int is not None:
+                                matched_tids.append(tid_int)
 
                 min_dur = float(rule.get("min_duration_sec", 0.0))
 
@@ -769,6 +799,10 @@ class LiveCameraWorker:
                         if (now_ts - st["track_first_seen"].get(tid, now_ts)) >= min_dur
                     ]
                     if qualifying_tids and (now_ts - st["last_alert_time"]) >= rule.get("cooldown_sec", 15.0):
+                        if unique_only:
+                            st["track_alerted"].update(qualifying_tids)
+                            if len(st["track_alerted"]) > 5000:
+                                st["track_alerted"].clear()
                         self._trigger_rule_alert(
                             rule,
                             st,
@@ -798,6 +832,10 @@ class LiveCameraWorker:
                     and held_sec >= min_dur
                     and (now_ts - st["last_alert_time"]) >= rule.get("cooldown_sec", 15.0)
                 ):
+                    if unique_only and matched_tids:
+                        st["track_alerted"].update(matched_tids)
+                        if len(st["track_alerted"]) > 5000:
+                            st["track_alerted"].clear()
                     alert_classes = rule["classes"] if absence_mode else sorted(set(matched))
                     self._trigger_rule_alert(
                         rule,

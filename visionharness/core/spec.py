@@ -53,5 +53,6 @@ class WorkflowSpec(BaseModel):
     tracker: Optional[TrackerConfig] = Field(default_factory=TrackerConfig)
     lines: List[LineCrossingConfig] = Field(default_factory=list)
     zones: List[ZoneConfig] = Field(default_factory=list)
+    ignore_zones: List[ZoneConfig] = Field(default_factory=list)
     output: WorkflowOutputConfig = Field(default_factory=WorkflowOutputConfig)
     metadata: Dict[str, Any] = Field(default_factory=dict)

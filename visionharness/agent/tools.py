@@ -346,6 +346,7 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     active_hours = tool_input.get("active_hours")
     verify_prompt = tool_input.get("verify_prompt")
     record_clip = bool(tool_input.get("record_clip", True))
+    unique_tracks_only = bool(tool_input.get("unique_tracks_only", False))
     rule_id = tool_input.get("rule_id")
     append = action == "add"
 
@@ -365,6 +366,7 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         active_hours=active_hours,
         verify_prompt=verify_prompt,
         record_clip=record_clip,
+        unique_tracks_only=unique_tracks_only,
         append=append,
         rule_id=rule_id,
     )

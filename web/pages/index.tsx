@@ -3721,8 +3721,8 @@ Capabilities:
                               name: liveCameraLabel,
                               detector: workspaceState.spec?.detector || { model: "yolov8n.pt", classes: ["person"], confidence: 0.35 },
                               tracker: workspaceState.spec?.tracker || { tracker_type: "bytetrack" },
-                              zones: geom.geometry_type === "polygon" ? geom.zones : [],
-                              lines: geom.geometry_type === "line" ? geom.lines : [],
+                              zones: geom.geometry_type === "polygon" ? geom.zones : (workspaceState.spec?.zones || []),
+                              lines: geom.geometry_type === "line" ? geom.lines : (workspaceState.spec?.lines || []),
                             };
                             setWorkspaceState(prev => ({
                               ...prev,
