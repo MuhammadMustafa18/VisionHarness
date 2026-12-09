@@ -30,6 +30,7 @@ from visionharness.core.live_state import (
     save_live_stream_state,
     update_live_alert_rule,
     update_live_alert_rules,
+    update_live_stream_spec,
     remove_live_stream_state,
 )
 from visionharness.agent.grounding import ground_scene_with_vlm
@@ -340,7 +341,12 @@ class LiveCameraWorker:
 
         # Start continuous frame grabber thread (unless frames are pushed via HTTP/tab share)
         if self.stream_url != "push":
-            save_live_stream_state(self.session_id, self.stream_url, alert_rules=self.list_alert_rules())
+            save_live_stream_state(
+                self.session_id,
+                self.stream_url,
+                alert_rules=self.list_alert_rules(),
+                spec=self.spec.model_dump() if self.spec else None,
+            )
             self.grabber_thread = threading.Thread(target=self._frame_grabber_loop, daemon=True)
             self.grabber_thread.start()
 
@@ -375,6 +381,9 @@ class LiveCameraWorker:
             if self.spec and self.spec.detector:
                 self.spec.detector.model = handle.model_name
                 self.spec.detector.classes = clean_classes if clean_classes else [str(n) for n in native_names[:20]]
+            dumped_spec = self.spec.model_dump() if self.spec else None
+        if dumped_spec and self.stream_url != "push":
+            update_live_stream_spec(self.session_id, dumped_spec)
         return {
             "status": "loaded",
             "model": handle.model_name,
@@ -411,6 +420,9 @@ class LiveCameraWorker:
                     self.model.set_classes(list(new_spec.detector.classes))
                 except Exception as exc:
                     print(f"[LiveCameraWorker] YOLO-World set_classes error: {exc}")
+            dumped_spec = self.spec.model_dump() if self.spec else None
+        if dumped_spec and self.stream_url != "push":
+            update_live_stream_spec(self.session_id, dumped_spec)
 
     def _setup_geometry(self):
         """Builds spatial zones/lines with current frame dimensions."""

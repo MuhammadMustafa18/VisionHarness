@@ -35,14 +35,17 @@ def save_live_stream_state(
     stream_url: str,
     alert_rule: Optional[Dict[str, Any]] = None,
     alert_rules: Optional[list] = None,
+    spec: Optional[Dict[str, Any]] = None,
 ) -> None:
-    """Persist an active non-push live stream and its optional alert rules."""
+    """Persist an active non-push live stream, its WorkflowSpec, and its optional alert rules."""
     if not stream_url or stream_url == "push":
         return
     with _lock:
         state = _read_all()
         entry = state.get(session_id, {})
         entry["stream_url"] = stream_url
+        if spec is not None:
+            entry["spec"] = spec
         if alert_rules is not None:
             entry["alert_rules"] = alert_rules
             entry.pop("alert_rule", None)
@@ -50,6 +53,15 @@ def save_live_stream_state(
             entry["alert_rule"] = alert_rule
         state[session_id] = entry
         _write_all(state)
+
+
+def update_live_stream_spec(session_id: str, spec: Dict[str, Any]) -> None:
+    """Persist updated WorkflowSpec (model, classes, confidence, zones, lines, output) for auto-resume."""
+    with _lock:
+        state = _read_all()
+        if session_id in state:
+            state[session_id]["spec"] = spec
+            _write_all(state)
 
 
 def update_live_alert_rule(session_id: str, alert_rule: Optional[Dict[str, Any]]) -> None:

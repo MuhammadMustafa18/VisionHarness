@@ -886,7 +886,13 @@ def _resume_saved_live_streams():
         if not url or url == "push":
             continue
         try:
-            worker = LiveStreamRegistry.get_or_create(sid, url)
+            restored_spec = None
+            if isinstance(cfg.get("spec"), dict):
+                try:
+                    restored_spec = WorkflowSpec.model_validate(cfg["spec"])
+                except Exception as se:
+                    print(f"[AutoResume] Spec restore warning for {sid}: {se}")
+            worker = LiveStreamRegistry.get_or_create(sid, url, spec=restored_spec)
             rules_list = cfg.get("alert_rules")
             if not rules_list and cfg.get("alert_rule"):
                 rules_list = [cfg["alert_rule"]]
@@ -908,6 +914,7 @@ def _resume_saved_live_streams():
                         active_hours=rule.get("active_hours"),
                         verify_prompt=rule.get("verify_prompt"),
                         record_clip=bool(rule.get("record_clip", True)),
+                        unique_tracks_only=bool(rule.get("unique_tracks_only", False)),
                         append=(idx_r > 0),
                         rule_id=rule.get("rule_id"),
                     )
