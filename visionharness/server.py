@@ -727,7 +727,8 @@ async def connect_live_stream(req: LiveConnectRequest):
         worker.spec.name = req.camera_name.strip()
     snapshot = worker.connect_and_capture_snapshot()
     if snapshot is None:
-        raise HTTPException(status_code=400, detail=f"Could not connect to camera stream at '{req.stream_url}'. Ensure stream is active and reachable.")
+        from visionharness.runtime.camera_discovery import diagnose_stream_error
+        raise HTTPException(status_code=400, detail=diagnose_stream_error(req.stream_url))
 
     # Save snapshot to uploads for VLM inspection and UI thumbnail
     snapshot_rel = f"live_snap_{req.session_id}_{int(time.time())}.jpg"

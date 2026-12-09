@@ -180,3 +180,38 @@ def probe_camera_url(url: str) -> bool:
     ok, frame = cap.read()
     cap.release()
     return bool(ok and frame is not None)
+
+
+def diagnose_stream_error(url: str) -> str:
+    """Return a clear, actionable diagnostic hint when a camera/stream fails to connect."""
+    from urllib.parse import urlparse
+
+    raw = (url or "").strip()
+    if not raw:
+        return "Stream URL is empty."
+    if raw.isdigit():
+        return f"Local USB/webcam index '{raw}' could not be opened. Check Windows camera permissions or try index 0/1."
+
+    parsed = urlparse(raw)
+    host = parsed.hostname
+    scheme = (parsed.scheme or "").lower()
+    port = parsed.port or (554 if scheme == "rtsp" else 443 if scheme == "https" else 80)
+
+    if scheme == "rtsp" and host:
+        try:
+            with socket.create_connection((host, port), timeout=2.0) as sock:
+                req = f"DESCRIBE {raw} RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: VisionHarness\r\n\r\n"
+                sock.sendall(req.encode("ascii", errors="ignore"))
+                resp = sock.recv(512).decode("utf-8", errors="ignore")
+                if "401" in resp or "Unauthorized" in resp:
+                    return f"RTSP 401 Unauthorized on {host}:{port} — verify camera username/password (e.g. rtsp://user:pass@{host}:{port}/...)."
+                if "404" in resp or "Not Found" in resp:
+                    return f"RTSP 404 Stream Not Found on {host}:{port} — try a sub-stream path like /stream2 or subtype=1."
+            return f"Port {port} on {host} is reachable, but video frames timed out — try the camera's H.264 sub-stream (e.g. /stream2 or subtype=1)."
+        except Exception:
+            return f"Port {port} on {host} is unreachable — verify camera IP, power, LAN/Wi-Fi, or firewall."
+
+    if "youtube.com" in raw.lower() or "youtu.be" in raw.lower():
+        return f"Could not extract/open YouTube stream '{raw}'. Video may be private, age-restricted, or unavailable."
+
+    return f"Could not connect to stream at '{raw}'. Ensure the URL is active and reachable from this machine."
