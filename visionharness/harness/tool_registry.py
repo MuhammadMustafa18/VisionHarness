@@ -3,11 +3,11 @@
 import time
 from typing import Any, Dict, List, Optional
 
-from visionharness.agent.tools import execute_vision_tool
 from visionharness.harness.types import ToolCall, ToolResult, ToolSpec
 
 
 def _default_executor(tool_name: str, tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
+    from visionharness.agent.tools import execute_vision_tool
     return execute_vision_tool(tool_name, tool_input, workspace)
 
 
