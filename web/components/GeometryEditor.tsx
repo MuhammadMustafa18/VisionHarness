@@ -73,6 +73,8 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
 
   // Backup for Reset
   const initialBackupRef = useRef({ zones, lines, mode });
+  const [strokePx, setStrokePx] = useState<number>(1.5);
+  const [fillAlpha, setFillAlpha] = useState<number>(0);
 
   // Dragging interaction state
   const [dragState, setDragState] = useState<{
@@ -449,7 +451,33 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
         </div>
 
         {isEditing && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5 text-[10px] font-mono text-zinc-400">
+              <span>Border</span>
+              <input
+                type="range"
+                min={1}
+                max={6}
+                step={0.5}
+                value={strokePx}
+                onChange={e => setStrokePx(parseFloat(e.target.value))}
+                className="w-14 accent-[#0A84FF] cursor-pointer h-1"
+              />
+            </label>
+            {mode === "polygon" && (
+              <label className="flex items-center gap-1.5 text-[10px] font-mono text-zinc-400">
+                <span>Fill</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={0.5}
+                  step={0.05}
+                  value={fillAlpha}
+                  onChange={e => setFillAlpha(parseFloat(e.target.value))}
+                  className="w-14 accent-[#0A84FF] cursor-pointer h-1"
+                />
+              </label>
+            )}
             {mode === "polygon" && (
               <button
                 type="button"
@@ -521,12 +549,13 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
 
               return (
                 <g key={zIdx}>
-                  {/* Simple bluish dotted outline (no internal fill) */}
+                  {/* Bluish dotted outline with live adjustable border & area highlight */}
                   <polygon
                     points={pointsStr}
-                    fill="none"
+                    fill={fillAlpha > 0 ? "#60A5FA" : "none"}
+                    fillOpacity={fillAlpha}
                     stroke="#60A5FA"
-                    strokeWidth={1.5}
+                    strokeWidth={strokePx}
                     strokeDasharray="4 4"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -566,7 +595,7 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
                 x2={activeLine.end.x * 100}
                 y2={activeLine.end.y * 100}
                 stroke="#60A5FA"
-                strokeWidth={1.5}
+                strokeWidth={strokePx}
                 strokeDasharray="4 4"
                 strokeLinecap="round"
                 vectorEffect="non-scaling-stroke"
