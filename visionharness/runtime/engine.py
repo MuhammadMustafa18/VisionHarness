@@ -109,7 +109,11 @@ class VisionRuntime:
                 mid_y = int(frame_height * 0.5)
                 start = sv.Point(int(frame_width * 0.1), mid_y)
                 end = sv.Point(int(frame_width * 0.9), mid_y)
-                lz = sv.LineZone(start=start, end=end)
+                lz = sv.LineZone(
+                    start=start,
+                    end=end,
+                    triggering_anchors=[sv.Position.CENTER],
+                )
                 self.line_zones.append(lz)
                 self.line_zone_annotators.append(sv.LineZoneAnnotator(thickness=2, text_scale=0.6))
             else:
@@ -119,7 +123,11 @@ class VisionRuntime:
                     sy = int(l.start.y * frame_height) if l.start.y <= 1.0 else int(l.start.y)
                     ex = int(l.end.x * frame_width) if l.end.x <= 1.0 else int(l.end.x)
                     ey = int(l.end.y * frame_height) if l.end.y <= 1.0 else int(l.end.y)
-                    lz = sv.LineZone(start=sv.Point(sx, sy), end=sv.Point(ex, ey))
+                    lz = sv.LineZone(
+                        start=sv.Point(sx, sy),
+                        end=sv.Point(ex, ey),
+                        triggering_anchors=[sv.Position.CENTER],
+                    )
                     self.line_zones.append(lz)
                     self.line_zone_annotators.append(sv.LineZoneAnnotator(thickness=2, text_scale=0.6))
 

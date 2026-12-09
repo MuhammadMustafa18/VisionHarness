@@ -445,7 +445,11 @@ class LiveCameraWorker:
                 sy = int(l.start.y * h) if l.start.y <= 1.0 else int(l.start.y)
                 ex = int(l.end.x * w) if l.end.x <= 1.0 else int(l.end.x)
                 ey = int(l.end.y * h) if l.end.y <= 1.0 else int(l.end.y)
-                lz = sv.LineZone(start=sv.Point(sx, sy), end=sv.Point(ex, ey))
+                lz = sv.LineZone(
+                    start=sv.Point(sx, sy),
+                    end=sv.Point(ex, ey),
+                    triggering_anchors=[sv.Position.CENTER],
+                )
                 lza = sv.LineZoneAnnotator(thickness=2, text_scale=0.5)
                 self.line_zones.append(lz)
                 self.line_annotators.append(lza)
