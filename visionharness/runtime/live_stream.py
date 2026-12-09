@@ -108,6 +108,7 @@ class LiveCameraWorker:
         self._prev_motion_gray: Optional[np.ndarray] = None
         self._last_motion_ts: float = time.time()
         self.motion_skipped_frames: int = 0
+        self._nvr_recorder = None
         self.tracker = None
         self.polygon_zones = []
         self.polygon_zone_names: List[str] = []
@@ -561,6 +562,15 @@ class LiveCameraWorker:
                     "Camera stream reconnected.",
                 )
 
+            if self._nvr_enabled():
+                if self._nvr_recorder is None:
+                    from visionharness.runtime.nvr_recorder import RollingNVRRecorder
+                    self._nvr_recorder = RollingNVRRecorder(self.session_id)
+                self._nvr_recorder.write_frame(frame)
+            elif self._nvr_recorder is not None:
+                self._nvr_recorder.close()
+                self._nvr_recorder = None
+
             if self._is_loopable_source:
                 src_fps = float(cap.get(cv2.CAP_PROP_FPS) or 25.0)
                 if src_fps <= 1.0 or src_fps > 60.0:
@@ -568,6 +578,25 @@ class LiveCameraWorker:
                 time.sleep(1.0 / src_fps)
 
         cap.release()
+
+    def _nvr_enabled(self) -> bool:
+        meta = getattr(self.spec, "metadata", None) or {}
+        if "nvr_enabled" in meta:
+            return bool(meta.get("nvr_enabled"))
+        return os.getenv("VISIONHARNESS_NVR_ENABLED", "0").lower() in ("1", "true", "yes")
+
+    def set_nvr_enabled(self, enabled: bool) -> bool:
+        with self.lock:
+            if not self.spec.metadata:
+                self.spec.metadata = {}
+            self.spec.metadata["nvr_enabled"] = bool(enabled)
+            if not enabled and self._nvr_recorder is not None:
+                self._nvr_recorder.close()
+                self._nvr_recorder = None
+            dumped = self.spec.model_dump()
+        if self.stream_url != "push":
+            update_live_stream_spec(self.session_id, dumped)
+        return bool(enabled)
 
     def _motion_gate_enabled(self) -> bool:
         meta = getattr(self.spec, "metadata", None) or {}
@@ -1118,6 +1147,7 @@ class LiveCameraWorker:
                 "out_count": self.out_count,
                 "motion_gate": self._motion_gate_enabled(),
                 "motion_skipped_frames": self.motion_skipped_frames,
+                "nvr_enabled": self._nvr_enabled(),
             }
 
     def _dispatch_whatsapp_alert(self, count: int, frame: np.ndarray):
@@ -1153,6 +1183,9 @@ class LiveCameraWorker:
 
     def stop(self):
         self.is_running = False
+        if self._nvr_recorder is not None:
+            self._nvr_recorder.close()
+            self._nvr_recorder = None
         if self.grabber_thread and self.grabber_thread.is_alive():
             self.grabber_thread.join(timeout=1.0)
         if self.inference_thread and self.inference_thread.is_alive():

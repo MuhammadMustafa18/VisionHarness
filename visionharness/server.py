@@ -948,6 +948,24 @@ def delete_alerts(session_id: Optional[str] = None):
     return {"status": "cleared", "removed": removed}
 
 
+@app.get("/api/nvr/segments")
+def get_nvr_segments(session_id: Optional[str] = None, limit: int = 60):
+    """List recorded rolling 24/7 NVR MP4 segments."""
+    from visionharness.runtime.nvr_recorder import list_nvr_segments
+
+    return {"segments": list_nvr_segments(session_id=session_id, limit=limit)}
+
+
+@app.post("/api/nvr/{session_id}/toggle")
+def toggle_nvr_recording(session_id: str, enabled: bool = True):
+    """Enable or disable rolling 24/7 NVR recording on an active live stream."""
+    worker = LiveStreamRegistry.get(session_id)
+    if not worker:
+        raise HTTPException(status_code=404, detail="Live stream not found.")
+    state = worker.set_nvr_enabled(enabled)
+    return {"status": "ok", "session_id": session_id, "nvr_enabled": state}
+
+
 class NotificationConfigRequest(BaseModel):
     telegram_bot_token: Optional[str] = None
     telegram_chat_id: Optional[str] = None

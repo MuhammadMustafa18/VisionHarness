@@ -752,6 +752,7 @@ export default function VisionHarnessApp() {
   const [liveDetectorClasses, setLiveDetectorClasses] = useState<string[]>(["person"]);
   const [liveDetectorConfidence, setLiveDetectorConfidence] = useState<number>(0.25);
   const [showLiveOverlays, setShowLiveOverlays] = useState<boolean>(true);
+  const [liveNvrEnabled, setLiveNvrEnabled] = useState<boolean>(false);
   const isDraggingConfidenceRef = useRef(false);
   const [showClassDropdown, setShowClassDropdown] = useState(false);
   const [newClassInput, setNewClassInput] = useState("");
@@ -1347,6 +1348,9 @@ Capabilities:
             }
             if (typeof t.detector_confidence === "number" && !isDraggingConfidenceRef.current) {
               setLiveDetectorConfidence(t.detector_confidence);
+            }
+            if (typeof t.nvr_enabled === "boolean") {
+              setLiveNvrEnabled(t.nvr_enabled);
             }
             if (t.model || (Array.isArray(t.detector_classes) && t.detector_classes.length > 0)) {
               setWorkspaceState(prev => {
@@ -3687,6 +3691,25 @@ Capabilities:
                       >
                         <Video className="w-3.5 h-3.5" strokeWidth={1.6} />
                         <span>{isTabSharing ? "Stop share" : "Share tab"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const next = !liveNvrEnabled;
+                          setLiveNvrEnabled(next);
+                          try {
+                            await apiFetch(`/api/nvr/${activeSessionId}/toggle?enabled=${next}`, { method: "POST" });
+                          } catch {}
+                        }}
+                        title={liveNvrEnabled ? "Disable 24/7 NVR segment recording" : "Enable 24/7 rolling NVR recording"}
+                        className={`h-7 px-3 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all ${
+                          liveNvrEnabled
+                            ? "bg-red-500/20 border border-red-500/40 text-red-300"
+                            : "vh-liquid-glass text-zinc-200 hover:bg-white/[0.1]"
+                        }`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${liveNvrEnabled ? "bg-red-400 animate-pulse" : "bg-zinc-500"}`} />
+                        <span>{liveNvrEnabled ? "Rec on" : "Rec"}</span>
                       </button>
                       <button
                         onClick={handleStopTabShare}
