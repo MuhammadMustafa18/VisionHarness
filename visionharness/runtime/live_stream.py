@@ -267,18 +267,22 @@ class LiveCameraWorker:
             return self._resolved_source
 
         if self._is_youtube_url(raw_url):
-            fmt = "best[ext=mp4][height<=720]/best[height<=720]/best"
+            fmt = "bestvideo[ext=mp4][height<=720]/bestvideo[height<=720]/best[ext=mp4][height<=720]/best[height<=720]/best"
             try:
                 import yt_dlp
-                with yt_dlp.YoutubeDL({"format": fmt, "quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
-                    info = ydl.extract_info(raw_url, download=False)
-                    direct = info.get("url")
-                    if not direct and info.get("requested_formats"):
-                        direct = info["requested_formats"][0].get("url")
-                    if direct:
-                        self._resolved_source = direct
-                        self._is_loopable_source = not bool(info.get("is_live"))
-                        return self._resolved_source
+                try:
+                    with yt_dlp.YoutubeDL({"format": fmt, "quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
+                        info = ydl.extract_info(raw_url, download=False)
+                except Exception:
+                    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
+                        info = ydl.extract_info(raw_url, download=False)
+                direct = info.get("url")
+                if not direct and info.get("requested_formats"):
+                    direct = info["requested_formats"][0].get("url")
+                if direct:
+                    self._resolved_source = direct
+                    self._is_loopable_source = not bool(info.get("is_live"))
+                    return self._resolved_source
             except Exception as exc:
                 print(f"[LiveCameraWorker] yt_dlp resolve warning for {raw_url}: {exc}")
 
