@@ -104,6 +104,9 @@ class LiveCameraWorker:
         self._loaded_model_name: str = ""
         self._resolved_source: Any = None
         self._is_loopable_source: bool = False
+        self._prev_motion_gray: Optional[np.ndarray] = None
+        self._last_motion_ts: float = time.time()
+        self.motion_skipped_frames: int = 0
         self.tracker = None
         self.polygon_zones = []
         self.polygon_zone_names: List[str] = []
@@ -554,10 +557,34 @@ class LiveCameraWorker:
 
         cap.release()
 
+    def _motion_gate_enabled(self) -> bool:
+        meta = getattr(self.spec, "metadata", None) or {}
+        if "motion_gate" in meta:
+            return bool(meta.get("motion_gate"))
+        return os.getenv("VISIONHARNESS_MOTION_GATE", "0").lower() in ("1", "true", "yes")
+
+    def _has_motion(self, frame: np.ndarray) -> bool:
+        """Lightweight 160x90 grayscale frame-diff check to skip YOLO on static idle scenes."""
+        small = cv2.resize(frame, (160, 90))
+        gray = cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), (5, 5), 0)
+        if self._prev_motion_gray is None:
+            self._prev_motion_gray = gray
+            self._last_motion_ts = time.time()
+            return True
+        diff = cv2.absdiff(self._prev_motion_gray, gray)
+        self._prev_motion_gray = gray
+        changed_ratio = float(np.mean(diff > 18))
+        now = time.time()
+        if changed_ratio >= 0.004:
+            self._last_motion_ts = now
+            return True
+        return (now - self._last_motion_ts) <= 3.0
+
     def _inference_loop(self):
         """Runs YOLO detection + ByteTrack on the latest available frame."""
         last_t = time.time()
         fps_smoothing = 0.9
+        last_idle_jpeg_ts = 0.0
 
         while self.is_running:
             raw = None
@@ -568,6 +595,18 @@ class LiveCameraWorker:
 
             if raw is None:
                 time.sleep(0.02)
+                continue
+
+            if self._motion_gate_enabled() and not self._has_motion(raw):
+                self.motion_skipped_frames += 1
+                now_idle = time.time()
+                if (now_idle - last_idle_jpeg_ts) >= 0.5:
+                    _, jpeg = cv2.imencode(".jpg", raw, [cv2.IMWRITE_JPEG_QUALITY, 65])
+                    with self.lock:
+                        self.last_annotated_frame = raw
+                        self.last_jpeg_bytes = jpeg.tobytes()
+                    last_idle_jpeg_ts = now_idle
+                time.sleep(0.05)
                 continue
 
             # Class mapping
@@ -1065,6 +1104,8 @@ class LiveCameraWorker:
                 "peak_occupancy": self.peak_occupancy,
                 "in_count": self.in_count,
                 "out_count": self.out_count,
+                "motion_gate": self._motion_gate_enabled(),
+                "motion_skipped_frames": self.motion_skipped_frames,
             }
 
     def _dispatch_whatsapp_alert(self, count: int, frame: np.ndarray):
