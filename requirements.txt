@@ -3,6 +3,7 @@ google-antigravity>=0.1.23
 pydantic>=2.0.0
 python-dotenv>=1.0.0
 requests>=2.31.0
+yt-dlp>=2024.8.0
 
 # Computer Vision & Inference
 ultralytics>=8.3.0

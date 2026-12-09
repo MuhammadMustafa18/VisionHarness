@@ -4484,7 +4484,7 @@ Capabilities:
                   type="text"
                   value={connectStreamUrl}
                   onChange={e => setConnectStreamUrl(e.target.value)}
-                  placeholder="rtsp://admin:pass@192.168.1.42:554/stream1 or http://..."
+                  placeholder="rtsp://..., https://youtube.com/watch?v=..., or 0"
                   className="w-full h-9 px-3 rounded-lg bg-[#09090b] border border-white/[0.09] focus:border-white/[0.25] text-xs font-mono text-zinc-100 placeholder-zinc-600 outline-none"
                 />
               </div>

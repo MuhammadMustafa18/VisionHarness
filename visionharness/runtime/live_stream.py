@@ -102,6 +102,8 @@ class LiveCameraWorker:
         self.model: Optional[YOLO] = None
         self._model_handle: Optional[SharedModelHandle] = None
         self._loaded_model_name: str = ""
+        self._resolved_source: Any = None
+        self._is_loopable_source: bool = False
         self.tracker = None
         self.polygon_zones = []
         self.polygon_zone_names: List[str] = []
@@ -243,11 +245,51 @@ class LiveCameraWorker:
             self._rule_states = {}
         update_live_alert_rules(self.session_id, [])
 
+    @staticmethod
+    def _is_youtube_url(url: str) -> bool:
+        low = (url or "").strip().lower()
+        return any(host in low for host in ("youtube.com/", "youtu.be/", "m.youtube.com/"))
+
+    def _resolve_source(self, force: bool = False):
+        """Resolve webcam index, RTSP/HTTP URL, local video, or YouTube URL (cached)."""
+        if self._resolved_source is not None and not force:
+            return self._resolved_source
+
+        raw_url = str(self.stream_url or "").strip()
+        if raw_url.isdigit():
+            self._resolved_source = int(raw_url)
+            self._is_loopable_source = False
+            return self._resolved_source
+
+        if os.path.exists(raw_url):
+            self._resolved_source = raw_url
+            self._is_loopable_source = True
+            return self._resolved_source
+
+        if self._is_youtube_url(raw_url):
+            fmt = "best[ext=mp4][height<=720]/best[height<=720]/best"
+            try:
+                import yt_dlp
+                with yt_dlp.YoutubeDL({"format": fmt, "quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
+                    info = ydl.extract_info(raw_url, download=False)
+                    direct = info.get("url")
+                    if not direct and info.get("requested_formats"):
+                        direct = info["requested_formats"][0].get("url")
+                    if direct:
+                        self._resolved_source = direct
+                        self._is_loopable_source = not bool(info.get("is_live"))
+                        return self._resolved_source
+            except Exception as exc:
+                print(f"[LiveCameraWorker] yt_dlp resolve warning for {raw_url}: {exc}")
+
+        self._resolved_source = raw_url
+        self._is_loopable_source = raw_url.lower().endswith((".mp4", ".avi", ".mov", ".mkv", ".webm"))
+        return self._resolved_source
+
     def connect_and_capture_snapshot(self) -> Optional[np.ndarray]:
         """Attempts connection and captures a single sharp snapshot frame."""
-        # Check if stream_url is integer index (webcam)
-        source = int(self.stream_url) if str(self.stream_url).isdigit() else self.stream_url
-        cap = cv2.VideoCapture(source)
+        source = self._resolve_source()
+        cap = self._open_capture(source)
         if not cap.isOpened():
             return None
 
@@ -417,8 +459,8 @@ class LiveCameraWorker:
         return cap
 
     def _frame_grabber_loop(self):
-        """Continuous grabber loop with auto-reconnect on dropped RTSP/HTTP streams."""
-        source = int(self.stream_url) if str(self.stream_url).isdigit() else self.stream_url
+        """Continuous grabber loop with auto-reconnect and default looping for VOD/YouTube."""
+        source = self._resolve_source()
         cap = self._open_capture(source)
         consecutive_failures = 0
 
@@ -433,9 +475,12 @@ class LiveCameraWorker:
 
             ret, frame = cap.read()
             if not ret or frame is None:
-                # If reading from a looped video file, loop back to start
-                if isinstance(source, str) and os.path.exists(source):
-                    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                # Loop local video files and non-live YouTube/VOD streams back to start
+                if self._is_loopable_source:
+                    seek_ok = cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                    if not seek_ok:
+                        cap.release()
+                        cap = self._open_capture(source)
                     time.sleep(0.03)
                     continue
                 consecutive_failures += 1
@@ -476,6 +521,12 @@ class LiveCameraWorker:
                     "online",
                     "Camera stream reconnected.",
                 )
+
+            if self._is_loopable_source:
+                src_fps = float(cap.get(cv2.CAP_PROP_FPS) or 25.0)
+                if src_fps <= 1.0 or src_fps > 60.0:
+                    src_fps = 25.0
+                time.sleep(1.0 / src_fps)
 
         cap.release()
 
