@@ -372,10 +372,10 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveZoneIdx(idx)}
-                className={`h-7 px-2.5 rounded-lg font-medium border transition-colors ${
+                className={`h-7 px-3 rounded-full font-medium transition-all ${
                   idx === safeZoneIdx
-                    ? "bg-white/[0.08] border-white/[0.16] text-zinc-100"
-                    : "bg-[#101014] border-white/[0.07] text-zinc-400 hover:text-zinc-200"
+                    ? "bg-[#0A84FF] text-white shadow-[0_2px_10px_rgba(10,132,255,0.35)]"
+                    : "vh-liquid-glass text-zinc-300 hover:text-white"
                 }`}
               >
                 {z.name || `zone_${idx + 1}`}
@@ -385,7 +385,7 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
                   type="button"
                   onClick={() => handleDeleteZone(idx)}
                   title="Delete this zone"
-                  className="ml-1 h-7 px-1.5 rounded-lg bg-[#101014] hover:bg-red-500/15 border border-white/[0.07] hover:border-red-500/35 text-zinc-500 hover:text-red-300 transition-colors"
+                  className="ml-1 h-7 px-2 rounded-full vh-liquid-glass hover:bg-red-500/20 text-zinc-400 hover:text-red-300 transition-colors"
                 >
                   ×
                 </button>
@@ -395,7 +395,7 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
           <button
             type="button"
             onClick={handleAddZone}
-            className="h-7 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-300 font-medium transition-colors"
+            className="h-7 px-3 rounded-full vh-liquid-glass text-zinc-200 hover:text-white font-medium transition-all"
           >
             + Add zone
           </button>
@@ -407,10 +407,10 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
           <button
             type="button"
             onClick={handleToggleEditing}
-            className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-medium flex items-center gap-1.5 transition-all shadow-sm ${
+            className={`h-7 px-3 rounded-full font-mono text-[11px] font-medium whitespace-nowrap flex items-center gap-1.5 transition-all ${
               isEditing
-                ? "bg-emerald-500 text-black font-semibold ring-2 ring-emerald-400/40"
-                : "bg-zinc-800/80 hover:bg-zinc-700/80 text-zinc-300 border border-white/10"
+                ? "bg-[#0A84FF] text-white shadow-[0_2px_10px_rgba(10,132,255,0.35)]"
+                : "vh-liquid-glass text-zinc-200 hover:text-white"
             }`}
           >
             {isEditing ? <Check className="w-3.5 h-3.5 stroke-[2.5]" /> : <Edit2 className="w-3.5 h-3.5" />}
@@ -418,15 +418,15 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
           </button>
 
           {isEditing && (
-            <div className="flex items-center gap-1 bg-black/60 p-0.5 rounded-lg border border-white/10 text-[11px] font-mono">
+            <div className="flex items-center gap-1 vh-liquid-glass p-0.5 rounded-full text-[11px] font-mono">
               <button
                 type="button"
                 onClick={() => {
                   setMode("polygon");
                   if (onSave) onSave({ geometry_type: "polygon", zones, lines: [] });
                 }}
-                className={`px-2 py-0.5 rounded flex items-center gap-1 transition-all ${
-                  mode === "polygon" ? "bg-emerald-500/25 text-emerald-300 font-semibold" : "text-zinc-400 hover:text-zinc-200"
+                className={`px-2.5 py-0.5 rounded-full flex items-center gap-1 transition-all ${
+                  mode === "polygon" ? "bg-[#0A84FF] text-white font-semibold" : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
                 <Square className="w-3 h-3" />
@@ -439,8 +439,8 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
                   setMode("line");
                   if (onSave) onSave({ geometry_type: "line", zones: [], lines });
                 }}
-                className={`px-2 py-0.5 rounded flex items-center gap-1 transition-all ${
-                  mode === "line" ? "bg-amber-500/25 text-amber-300 font-semibold" : "text-zinc-400 hover:text-zinc-200"
+                className={`px-2.5 py-0.5 rounded-full flex items-center gap-1 transition-all ${
+                  mode === "line" ? "bg-[#0A84FF] text-white font-semibold" : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
                 <Split className="w-3 h-3 rotate-45" />
@@ -483,7 +483,7 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
                 type="button"
                 onClick={handlePresetCrop}
                 title="Reset to 4-corner crop box"
-                className="px-2 py-0.5 rounded bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 border border-white/10 text-[10px] font-mono flex items-center gap-1 transition-colors"
+                className="h-7 px-2.5 rounded-full vh-liquid-glass text-zinc-200 hover:text-white text-[10px] font-mono flex items-center gap-1 transition-all whitespace-nowrap"
               >
                 <span>Box Crop</span>
               </button>
@@ -492,7 +492,7 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
               type="button"
               onClick={handleReset}
               title="Reset to VLM Suggestion"
-              className="p-1 rounded-lg bg-zinc-800/60 hover:bg-zinc-700 text-zinc-400 hover:text-zinc-200 transition-colors"
+              className="w-7 h-7 rounded-full vh-liquid-glass flex items-center justify-center text-zinc-300 hover:text-white transition-all"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -506,7 +506,7 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
                 }
               }}
               title="Clear all zones & lines"
-              className="px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30 text-[10px] font-mono transition-colors"
+              className="h-7 px-2.5 rounded-full vh-liquid-glass text-red-300 hover:text-red-200 hover:bg-red-500/20 text-[10px] font-mono transition-all"
             >
               Clear
             </button>

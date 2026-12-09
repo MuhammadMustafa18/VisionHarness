@@ -3609,10 +3609,10 @@ Capabilities:
                           pushLiveDetectorSpec(liveDetectorClasses, liveDetectorConfidence, !showLiveOverlays)
                         }
                         title={showLiveOverlays ? "Hide bounding boxes & trails" : "Show bounding boxes & trails"}
-                        className={`h-7 px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                        className={`h-7 px-3 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all ${
                           !showLiveOverlays
-                            ? "bg-white/[0.1] border-white/[0.18] text-zinc-100"
-                            : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300"
+                            ? "bg-[#0A84FF] text-white shadow-[0_2px_10px_rgba(10,132,255,0.35)]"
+                            : "vh-liquid-glass text-zinc-200 hover:bg-white/[0.1]"
                         }`}
                       >
                         <Eye className="w-3.5 h-3.5" strokeWidth={1.6} />
@@ -3620,10 +3620,10 @@ Capabilities:
                       </button>
                       <button
                         onClick={() => setShowLiveGeometryEditor(v => !v)}
-                        className={`h-7 px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                        className={`h-7 px-3 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all ${
                           showLiveGeometryEditor
-                            ? "bg-zinc-100 text-zinc-950 border-zinc-100"
-                            : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300"
+                            ? "bg-[#0A84FF] text-white shadow-[0_2px_10px_rgba(10,132,255,0.35)]"
+                            : "vh-liquid-glass text-zinc-200 hover:bg-white/[0.1]"
                         }`}
                       >
                         <Sliders className="w-3.5 h-3.5" strokeWidth={1.6} />
@@ -3637,7 +3637,7 @@ Capabilities:
                             pushLiveDetectorSpec(liveDetectorClasses, liveDetectorConfidence, showLiveOverlays, true);
                           }}
                           title="Clear active zone/line from screen"
-                          className="h-7 px-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-xs font-medium flex items-center gap-1 transition-colors"
+                          className="h-7 px-3 rounded-full vh-liquid-glass text-red-300 hover:text-red-200 hover:bg-red-500/20 text-xs font-medium flex items-center gap-1 transition-all"
                         >
                           <X className="w-3.5 h-3.5" strokeWidth={1.75} />
                           <span>Clear shape</span>
@@ -3645,10 +3645,10 @@ Capabilities:
                       )}
                       <button
                         onClick={isTabSharing ? handleStopTabShare : handleStartTabShare}
-                        className={`h-7 px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                        className={`h-7 px-3 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all ${
                           isTabSharing
-                            ? "bg-red-500/15 border-red-500/35 text-red-300 hover:bg-red-500/25"
-                            : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300"
+                            ? "vh-liquid-glass text-red-300 hover:bg-red-500/20"
+                            : "vh-liquid-glass text-zinc-200 hover:bg-white/[0.1]"
                         }`}
                       >
                         <Video className="w-3.5 h-3.5" strokeWidth={1.6} />
@@ -3656,7 +3656,7 @@ Capabilities:
                       </button>
                       <button
                         onClick={handleStopTabShare}
-                        className="h-7 px-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                        className="h-7 px-3 rounded-full vh-liquid-glass text-red-300 hover:text-red-200 hover:bg-red-500/20 text-xs font-medium flex items-center gap-1.5 transition-all"
                         title="Stop monitoring and disconnect live stream"
                       >
                         <Square className="w-3 h-3" strokeWidth={1.75} />
@@ -3664,7 +3664,7 @@ Capabilities:
                       </button>
                       <button
                         onClick={() => openConnectModal("replace")}
-                        className="h-7 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-300 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                        className="h-7 px-3 rounded-full vh-liquid-glass text-zinc-200 hover:bg-white/[0.1] text-xs font-medium flex items-center gap-1.5 transition-all"
                       >
                         <RefreshCw className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.6} />
                         <span>Switch</span>
