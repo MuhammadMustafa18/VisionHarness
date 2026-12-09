@@ -751,6 +751,7 @@ export default function VisionHarnessApp() {
   const [liveFrameAgeSec, setLiveFrameAgeSec] = useState(0);
   const [liveDetectorClasses, setLiveDetectorClasses] = useState<string[]>(["person"]);
   const [liveDetectorConfidence, setLiveDetectorConfidence] = useState<number>(0.25);
+  const [showLiveOverlays, setShowLiveOverlays] = useState<boolean>(true);
   const isDraggingConfidenceRef = useRef(false);
   const [showClassDropdown, setShowClassDropdown] = useState(false);
   const [newClassInput, setNewClassInput] = useState("");
@@ -1358,7 +1359,12 @@ Capabilities:
     return () => clearInterval(interval);
   }, [isLiveWorkspace, isLiveConnected, activeSessionId]);
 
-  const pushLiveDetectorSpec = async (nextClasses: string[], nextConfidence: number) => {
+  const pushLiveDetectorSpec = async (
+    nextClasses: string[],
+    nextConfidence: number,
+    nextShowOverlays: boolean = showLiveOverlays,
+    clearGeometry: boolean = false
+  ) => {
     const cleaned = Array.from(
       new Set(nextClasses.map(c => c.trim().toLowerCase()).filter(Boolean))
     );
@@ -1367,6 +1373,7 @@ Capabilities:
     setUpdatingClasses(true);
     setLiveDetectorClasses(cleaned);
     setLiveDetectorConfidence(clampedConf);
+    setShowLiveOverlays(nextShowOverlays);
     const baseSpec = workspaceState.spec || {};
     const updatedSpec = {
       id: baseSpec.id || `live_${activeSessionId}`,
@@ -1377,8 +1384,14 @@ Capabilities:
         confidence: clampedConf,
       },
       tracker: baseSpec.tracker || { tracker_type: "bytetrack" },
-      zones: baseSpec.zones || [],
-      lines: baseSpec.lines || [],
+      zones: clearGeometry ? [] : (baseSpec.zones || []),
+      lines: clearGeometry ? [] : (baseSpec.lines || []),
+      output: {
+        ...(baseSpec.output || {}),
+        draw_bounding_boxes: nextShowOverlays,
+        draw_tracking_ids: nextShowOverlays,
+        draw_trails: nextShowOverlays,
+      },
     };
     setWorkspaceState(prev => ({
       ...prev,
@@ -3591,6 +3604,21 @@ Capabilities:
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
+                        type="button"
+                        onClick={() =>
+                          pushLiveDetectorSpec(liveDetectorClasses, liveDetectorConfidence, !showLiveOverlays)
+                        }
+                        title={showLiveOverlays ? "Hide bounding boxes & trails" : "Show bounding boxes & trails"}
+                        className={`h-7 px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                          !showLiveOverlays
+                            ? "bg-white/[0.1] border-white/[0.18] text-zinc-100"
+                            : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300"
+                        }`}
+                      >
+                        <Eye className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <span>{showLiveOverlays ? "Hide boxes" : "Show boxes"}</span>
+                      </button>
+                      <button
                         onClick={() => setShowLiveGeometryEditor(v => !v)}
                         className={`h-7 px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
                           showLiveGeometryEditor
@@ -3601,6 +3629,20 @@ Capabilities:
                         <Sliders className="w-3.5 h-3.5" strokeWidth={1.6} />
                         <span>{showLiveGeometryEditor ? "Done drawing" : "Draw zone"}</span>
                       </button>
+                      {((workspaceState.spec?.zones?.length || 0) > 0 || (workspaceState.spec?.lines?.length || 0) > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowLiveGeometryEditor(false);
+                            pushLiveDetectorSpec(liveDetectorClasses, liveDetectorConfidence, showLiveOverlays, true);
+                          }}
+                          title="Clear active zone/line from screen"
+                          className="h-7 px-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-xs font-medium flex items-center gap-1 transition-colors"
+                        >
+                          <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          <span>Clear shape</span>
+                        </button>
+                      )}
                       <button
                         onClick={isTabSharing ? handleStopTabShare : handleStartTabShare}
                         className={`h-7 px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${

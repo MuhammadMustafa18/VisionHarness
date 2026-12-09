@@ -656,14 +656,18 @@ class LiveCameraWorker:
             self.in_count = total_in
             self.out_count = total_out
 
-            # Annotate Frame
+            # Annotate Frame (respect WorkflowOutputConfig overlay toggles)
             annotated = raw.copy()
+            out_cfg = getattr(self.spec, "output", None)
+            draw_trails = getattr(out_cfg, "draw_trails", True)
+            draw_boxes = getattr(out_cfg, "draw_bounding_boxes", True)
+            draw_ids = getattr(out_cfg, "draw_tracking_ids", True)
 
-            if self.trace_annotator and detections.tracker_id is not None:
+            if draw_trails and self.trace_annotator and detections.tracker_id is not None:
                 annotated = self.trace_annotator.annotate(scene=annotated, detections=detections)
-            if self.box_annotator:
+            if draw_boxes and self.box_annotator:
                 annotated = self.box_annotator.annotate(scene=annotated, detections=detections)
-            if self.label_annotator and len(detections) > 0:
+            if draw_ids and self.label_annotator and len(detections) > 0:
                 labels = []
                 for idx_l in range(len(detections)):
                     cls_name = primary_cls

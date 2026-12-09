@@ -496,6 +496,20 @@ export const GeometryEditor: React.FC<GeometryEditorProps> = ({
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setZones([]);
+                setLines([]);
+                if (onSave) {
+                  onSave({ geometry_type: mode, zones: [], lines: [] });
+                }
+              }}
+              title="Clear all zones & lines"
+              className="px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30 text-[10px] font-mono transition-colors"
+            >
+              Clear
+            </button>
             <span className="text-[10px] text-zinc-500 font-mono hidden sm:inline">
               {mode === "polygon" ? "Drag handles · Click edge to add point" : "Drag endpoints"}
             </span>
