@@ -2,6 +2,8 @@
 
 import os
 import re
+import threading
+import time
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -268,3 +270,61 @@ def list_cached_models() -> List[Dict[str, Any]]:
                 }
             )
     return out
+
+
+_DOWNLOAD_LOCK = threading.Lock()
+_MODEL_DOWNLOAD_STATUS: Dict[str, Dict[str, Any]] = {}
+
+
+def set_download_status(model_id: str, status: str, message: str = "", progress_pct: int = 0) -> None:
+    with _DOWNLOAD_LOCK:
+        _MODEL_DOWNLOAD_STATUS[model_id] = {
+            "model": model_id,
+            "status": status,
+            "message": message,
+            "progress_pct": progress_pct,
+            "updated_at": time.time(),
+        }
+
+
+def get_download_status() -> Dict[str, Dict[str, Any]]:
+    """Return active or recently completed model downloads (last 60s)."""
+    now = time.time()
+    with _DOWNLOAD_LOCK:
+        stale = [
+            k for k, v in _MODEL_DOWNLOAD_STATUS.items()
+            if v.get("status") != "downloading" and now - float(v.get("updated_at") or 0) > 60
+        ]
+        for k in stale:
+            _MODEL_DOWNLOAD_STATUS.pop(k, None)
+        return {k: dict(v) for k, v in _MODEL_DOWNLOAD_STATUS.items()}
+
+
+def download_ultralytics_model(model_name: str) -> Dict[str, Any]:
+    """Download an official Ultralytics .pt/.onnx model into MODELS_CACHE_DIR with status tracking."""
+    safe_name = os.path.basename((model_name or "").strip())
+    if not safe_name or not safe_name.lower().endswith((".pt", ".onnx")):
+        return {"status": "error", "error": "Invalid model filename."}
+
+    os.makedirs(MODELS_CACHE_DIR, exist_ok=True)
+    target_path = os.path.join(MODELS_CACHE_DIR, safe_name)
+    if os.path.isfile(target_path):
+        size_mb = round(os.path.getsize(target_path) / (1024 * 1024), 2)
+        return {"status": "already_downloaded", "model": safe_name, "local_path": os.path.abspath(target_path), "disk_mb": size_mb}
+
+    set_download_status(safe_name, "downloading", f"Downloading {safe_name}...", 25)
+    try:
+        from ultralytics import YOLO
+        YOLO(target_path)
+    except Exception as exc:
+        set_download_status(safe_name, "error", f"Failed: {exc}", 0)
+        return {"status": "error", "model": safe_name, "error": f"Failed to download {safe_name}: {exc}"}
+
+    size_mb = round(os.path.getsize(target_path) / (1024 * 1024), 2) if os.path.exists(target_path) else 0.0
+    set_download_status(safe_name, "completed", f"{safe_name} ready ({size_mb} MB)", 100)
+    return {
+        "status": "downloaded",
+        "model": safe_name,
+        "local_path": os.path.abspath(target_path),
+        "disk_mb": size_mb,
+    }

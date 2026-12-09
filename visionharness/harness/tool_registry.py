@@ -329,6 +329,34 @@ class ToolRegistry:
                 handler=_default_executor,
             ),
             ToolSpec(
+                name="inspect_live_frame",
+                description="Capture the current live stream frame and inspect it with a VLM to classify the scene (dynamic_flow vs static_scene), observe objects, and recommend model/classes/line geometry.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "goal": {"type": "string", "description": "User's monitoring or counting goal"},
+                        "session_id": {"type": "string", "description": "Optional live stream session ID"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="manage_models",
+                description="Inspect downloaded & popular YOLO models with system disk/RAM macros, download a model when needed, or delete an unused model from disk.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "action": {"type": "string", "enum": ["list", "download", "delete"]},
+                        "model": {"type": "string", "description": "Model filename (e.g. 'yolo11s.pt', 'yolov8s-worldv2.pt') for download/delete"},
+                        "classes": {"type": "array", "items": {"type": "string"}, "description": "Optional target classes to activate after download"},
+                        "activate": {"type": "boolean", "description": "Hot-swap onto the active live stream after download (default true)"},
+                    },
+                    "required": ["action"],
+                },
+                required_fields=["action"],
+                handler=_default_executor,
+            ),
+            ToolSpec(
                 name="manage_workflows",
                 description="List, load, or save reusable WorkflowSpec JSON files in the workflows directory.",
                 input_schema={

@@ -25,6 +25,7 @@ from visionharness.runtime.camera_discovery import (
 from visionharness.runtime.model_hub import (
     search_hf_yolo_models,
     download_hf_model,
+    download_ultralytics_model,
     list_cached_models,
 )
 from visionharness.runtime.system_compat import (
@@ -509,10 +510,79 @@ def _load_custom_model(tool_input: Dict[str, Any], workspace: Dict[str, Any]) ->
     }
 
 
+def _inspect_live_frame(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
+    """Capture the current live stream frame and analyze it with a VLM to guide workflow routing."""
+    import cv2
+    from visionharness.runtime.vlm_verifier import analyze_live_scene
+
+    session_id = tool_input.get("session_id") or workspace.get("session_id") or "default_live"
+    goal = (tool_input.get("goal") or "").strip()
+    worker = LiveStreamRegistry.get(session_id)
+    if not worker:
+        return {"error": f"No active live stream for session '{session_id}'. Ask the user to connect a camera or Share Tab first."}
+
+    frame = None
+    with worker.lock:
+        if worker.last_raw_frame is not None:
+            frame = worker.last_raw_frame.copy()
+    if frame is None:
+        frame = worker.connect_and_capture_snapshot()
+    if frame is None:
+        return {"error": "Live stream has not produced a frame yet. Wait a moment and retry."}
+
+    ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 82])
+    if not ok:
+        return {"error": "Failed to encode live frame to JPEG."}
+
+    analysis = analyze_live_scene(buf.tobytes(), goal=goal)
+    analysis["session_id"] = session_id
+    analysis["telemetry"] = worker.get_telemetry()
+    return analysis
+
+
+def _manage_models(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
+    """List downloaded & popular models, download a model with progress, or delete one."""
+    from visionharness.server import list_models_inventory, delete_model_endpoint
+
+    action = (tool_input.get("action") or "list").lower()
+    if action == "list":
+        return list_models_inventory()
+
+    if action == "download":
+        model_name = (tool_input.get("model") or "").strip()
+        if not model_name:
+            return {"error": "model filename is required for action='download' (e.g. 'yolo11s.pt')."}
+        res = download_ultralytics_model(model_name)
+        if res.get("status") in ("downloaded", "already_downloaded") and tool_input.get("activate", True):
+            session_id = tool_input.get("session_id") or workspace.get("session_id") or "default_live"
+            worker = LiveStreamRegistry.get(session_id)
+            classes = tool_input.get("classes")
+            if isinstance(classes, str):
+                classes = [c.strip() for c in classes.split(",") if c.strip()]
+            if worker:
+                swap = worker.hot_swap_model(res["local_path"], classes=classes)
+                res["activated"] = swap
+                if worker.spec:
+                    workspace["spec"] = worker.spec.model_dump()
+        return res
+
+    if action == "delete":
+        model_name = (tool_input.get("model") or "").strip()
+        if not model_name:
+            return {"error": "model filename is required for action='delete'."}
+        return delete_model_endpoint(model_name)
+
+    return {"error": f"Unsupported manage_models action '{action}'. Use: list, download, delete."}
+
+
 def execute_vision_tool(tool_name: str, tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
     """Dispatch any VisionOps tool and return a JSON-serializable result dict."""
     if tool_name in LEGACY_TOOLS:
         return execute_legacy_tool(tool_name, tool_input, workspace)
+    if tool_name == "inspect_live_frame":
+        return _inspect_live_frame(tool_input, workspace)
+    if tool_name == "manage_models":
+        return _manage_models(tool_input, workspace)
     if tool_name == "inspect_video_metadata":
         return _inspect_video_metadata(tool_input, workspace)
     if tool_name == "extract_frame":

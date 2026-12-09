@@ -35,7 +35,12 @@ def _parse_verdict(raw_text: str) -> Dict[str, Any]:
     return {"confirmed": True, "reason": text[:180] or "Confirmed by VLM verifier."}
 
 
-def _verify_anthropic(jpeg_bytes: bytes, question: str, timeout_sec: float) -> Dict[str, Any]:
+def _call_anthropic_vision(
+    jpeg_bytes: bytes,
+    prompt_text: str,
+    max_tokens: int,
+    timeout_sec: float,
+) -> str:
     base_url = (os.getenv("ANTHROPIC_BASE_URL") or "https://api.anthropic.com").rstrip("/")
     api_key = os.getenv("ANTHROPIC_AUTH_TOKEN") or os.getenv("ANTHROPIC_API_KEY")
     model = os.getenv("ANTHROPIC_MODEL") or "claude-sonnet-4-5"
@@ -45,7 +50,7 @@ def _verify_anthropic(jpeg_bytes: bytes, question: str, timeout_sec: float) -> D
     b64 = base64.b64encode(jpeg_bytes).decode("ascii")
     body = {
         "model": model,
-        "max_tokens": 180,
+        "max_tokens": max_tokens,
         "messages": [
             {
                 "role": "user",
@@ -58,14 +63,7 @@ def _verify_anthropic(jpeg_bytes: bytes, question: str, timeout_sec: float) -> D
                             "data": b64,
                         },
                     },
-                    {
-                        "type": "text",
-                        "text": (
-                            "You are a CCTV alert verifier. Inspect this camera frame and answer the check.\n"
-                            f"Check: {question}\n"
-                            'Respond ONLY with compact JSON: {"confirmed": true|false, "reason": "short 1-sentence reason"}'
-                        ),
-                    },
+                    {"type": "text", "text": prompt_text},
                 ],
             }
         ],
@@ -83,13 +81,10 @@ def _verify_anthropic(jpeg_bytes: bytes, question: str, timeout_sec: float) -> D
     with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
         data = json.loads(resp.read().decode("utf-8", errors="replace"))
     blocks = data.get("content") or []
-    txt = " ".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
-    verdict = _parse_verdict(txt)
-    verdict["provider"] = "anthropic"
-    return verdict
+    return " ".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
 
 
-def _verify_gemini(jpeg_bytes: bytes, question: str, timeout_sec: float) -> Dict[str, Any]:
+def _call_gemini_vision(jpeg_bytes: bytes, prompt_text: str, timeout_sec: float) -> str:
     api_key = os.getenv("GEMINI_API_KEY")
     model = os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
     if not api_key:
@@ -101,13 +96,7 @@ def _verify_gemini(jpeg_bytes: bytes, question: str, timeout_sec: float) -> Dict
         "contents": [
             {
                 "parts": [
-                    {
-                        "text": (
-                            "You are a CCTV alert verifier. Inspect this camera frame and answer the check.\n"
-                            f"Check: {question}\n"
-                            'Respond ONLY with compact JSON: {"confirmed": true|false, "reason": "short 1-sentence reason"}'
-                        )
-                    },
+                    {"text": prompt_text},
                     {"inline_data": {"mime_type": "image/jpeg", "data": b64}},
                 ]
             }
@@ -122,10 +111,85 @@ def _verify_gemini(jpeg_bytes: bytes, question: str, timeout_sec: float) -> Dict
     with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
         data = json.loads(resp.read().decode("utf-8", errors="replace"))
     parts = (((data.get("candidates") or [{}])[0]).get("content") or {}).get("parts") or []
-    txt = " ".join(p.get("text", "") for p in parts if isinstance(p, dict))
-    verdict = _parse_verdict(txt)
-    verdict["provider"] = "gemini"
-    return verdict
+    return " ".join(p.get("text", "") for p in parts if isinstance(p, dict))
+
+
+def call_vlm_on_frame(
+    jpeg_bytes: bytes,
+    prompt_text: str,
+    max_tokens: int = 350,
+    timeout_sec: float = 15.0,
+) -> Dict[str, Any]:
+    """Run multimodal VLM prompt on a JPEG frame, preferring Gemini then Anthropic."""
+    errors = []
+    if os.getenv("GEMINI_API_KEY"):
+        try:
+            txt = _call_gemini_vision(jpeg_bytes, prompt_text, timeout_sec)
+            return {"ok": True, "text": txt, "provider": "gemini"}
+        except Exception as exc:
+            errors.append(f"gemini: {exc}")
+
+    if os.getenv("ANTHROPIC_AUTH_TOKEN") or os.getenv("ANTHROPIC_API_KEY"):
+        try:
+            txt = _call_anthropic_vision(jpeg_bytes, prompt_text, max_tokens, timeout_sec)
+            return {"ok": True, "text": txt, "provider": "anthropic"}
+        except Exception as exc:
+            errors.append(f"anthropic: {exc}")
+
+    return {
+        "ok": False,
+        "text": "",
+        "provider": "fallback",
+        "error": "; ".join(errors) if errors else "No VLM API key configured.",
+    }
+
+
+def analyze_live_scene(jpeg_bytes: bytes, goal: str = "") -> Dict[str, Any]:
+    """Inspect a live stream frame with VLM to determine scene type, objects, and strategy."""
+    prompt = (
+        "You are a Computer Vision Architect inspecting a live camera or screen-share frame.\n"
+        f"User goal: {goal or 'Understand the scene and recommend a detection/counting setup.'}\n"
+        "Respond ONLY with valid JSON (no markdown fences) matching:\n"
+        "{\n"
+        '  "scene_type": "dynamic_flow" | "static_scene",\n'
+        '  "summary": "1-2 sentence description of what is visible and whether objects are moving (e.g. conveyor belt, doorway, traffic) or static (e.g. still image, parked scene)",\n'
+        '  "observed_objects": ["class1", "class2"],\n'
+        '  "recommended_strategy": "line_crossing" | "polygon_zone" | "direct_detection",\n'
+        '  "recommended_classes": ["bottle"],\n'
+        '  "recommended_model": "yolo11n.pt" | "yolo11s.pt" | "yolov8s-worldv2.pt",\n'
+        '  "suggested_line": {"name": "counting_line", "start": {"x": 0.5, "y": 0.15}, "end": {"x": 0.5, "y": 0.85}} | null,\n'
+        '  "reason": "short explanation of why this strategy and model fit"\n'
+        "}\n"
+        "Use yolo11s.pt when target objects appear small/distant; use yolov8s-worldv2.pt for non-COCO custom objects."
+    )
+    res = call_vlm_on_frame(jpeg_bytes, prompt, max_tokens=450, timeout_sec=18.0)
+    if not res["ok"]:
+        return {
+            "status": "unavailable",
+            "provider": res["provider"],
+            "error": res.get("error"),
+            "scene_type": "unknown",
+            "recommended_strategy": "direct_detection",
+        }
+    raw = (res["text"] or "").strip()
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start != -1 and end > start:
+        try:
+            parsed = json.loads(raw[start : end + 1])
+            if isinstance(parsed, dict):
+                parsed["status"] = "success"
+                parsed["provider"] = res["provider"]
+                return parsed
+        except Exception:
+            pass
+    return {
+        "status": "success",
+        "provider": res["provider"],
+        "scene_type": "unknown",
+        "summary": raw[:400],
+        "recommended_strategy": "direct_detection",
+    }
 
 
 def verify_alert_frame(
@@ -137,23 +201,20 @@ def verify_alert_frame(
     if not verify_prompt or not verify_prompt.strip():
         return {"confirmed": True, "reason": "No VLM verification prompt set.", "provider": "none"}
 
-    # Prefer Gemini for fast multimodal vision if configured, otherwise Anthropic
-    errors = []
-    if os.getenv("GEMINI_API_KEY"):
-        try:
-            return _verify_gemini(jpeg_bytes, verify_prompt, timeout_sec)
-        except Exception as exc:
-            errors.append(f"gemini: {exc}")
-
-    if os.getenv("ANTHROPIC_AUTH_TOKEN") or os.getenv("ANTHROPIC_API_KEY"):
-        try:
-            return _verify_anthropic(jpeg_bytes, verify_prompt, timeout_sec)
-        except Exception as exc:
-            errors.append(f"anthropic: {exc}")
+    prompt = (
+        "You are a CCTV alert verifier. Inspect this camera frame and answer the check.\n"
+        f"Check: {verify_prompt}\n"
+        'Respond ONLY with compact JSON: {"confirmed": true|false, "reason": "short 1-sentence reason"}'
+    )
+    res = call_vlm_on_frame(jpeg_bytes, prompt, max_tokens=180, timeout_sec=timeout_sec)
+    if res["ok"]:
+        verdict = _parse_verdict(res["text"])
+        verdict["provider"] = res["provider"]
+        return verdict
 
     reason = (
-        f"VLM verification unavailable ({'; '.join(errors)}); failing open."
-        if errors
+        f"VLM verification unavailable ({res.get('error')}); failing open."
+        if res.get("error")
         else "No VLM API key configured; failing open."
     )
     return {"confirmed": True, "reason": reason, "provider": "fallback"}

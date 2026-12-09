@@ -548,6 +548,19 @@ def save_workflow(spec: WorkflowSpec):
     return {"status": "saved", "path": p, "id": spec.id}
 
 
+@app.delete("/api/workflows/{workflow_id}")
+def delete_workflow(workflow_id: str):
+    """Delete a saved workflow specification."""
+    safe_id = os.path.basename((workflow_id or "").strip())
+    if not safe_id:
+        raise HTTPException(status_code=400, detail="Invalid workflow_id.")
+    p = os.path.join(WORKFLOWS_DIR, f"{safe_id}.json")
+    if not os.path.isfile(p):
+        raise HTTPException(status_code=404, detail=f"Workflow '{safe_id}' not found.")
+    os.remove(p)
+    return {"status": "deleted", "id": safe_id}
+
+
 @app.post("/api/ground")
 async def ground_video_scene(
     workflow_id: str = Form(...),
@@ -1136,12 +1149,15 @@ def list_models_inventory():
             }
         )
 
+    from visionharness.runtime.model_hub import get_download_status
+
     total_disk_mb = round(sum(m["disk_mb"] for m in downloaded), 2)
     loaded_ram_mb = sum(m["est_ram_mb"] for m in downloaded if m["loaded_in_memory"])
 
     return {
         "downloaded": downloaded,
         "popular": popular,
+        "downloading": get_download_status(),
         "macros": {
             "downloaded_count": len(downloaded),
             "loaded_count": sum(1 for m in downloaded if m["loaded_in_memory"]),
@@ -1167,26 +1183,17 @@ class ModelDownloadRequest(BaseModel):
 @app.post("/api/models/download")
 def download_model_endpoint(req: ModelDownloadRequest):
     """Download a popular Ultralytics model (or Hugging Face weight) into models_cache."""
-    from visionharness.runtime.system_compat import MODELS_CACHE_DIR
+    from visionharness.runtime.model_hub import download_ultralytics_model
 
     if req.repo_id:
         from visionharness.runtime.model_hub import download_hf_model
         return download_hf_model(repo_id=req.repo_id, filename=req.filename)
 
-    model_name = os.path.basename((req.model or "").strip())
-    if not model_name or not model_name.lower().endswith((".pt", ".onnx")):
-        raise HTTPException(status_code=400, detail="Invalid model filename.")
-
-    os.makedirs(MODELS_CACHE_DIR, exist_ok=True)
-    target_path = os.path.join(MODELS_CACHE_DIR, model_name)
-    try:
-        from ultralytics import YOLO
-        YOLO(target_path)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to download {model_name}: {exc}")
-
-    size_mb = round(os.path.getsize(target_path) / (1024 * 1024), 2) if os.path.exists(target_path) else 0.0
-    return {"status": "downloaded", "model": model_name, "local_path": os.path.abspath(target_path), "disk_mb": size_mb}
+    res = download_ultralytics_model(req.model)
+    if res.get("status") == "error":
+        code = 400 if "Invalid" in str(res.get("error")) else 500
+        raise HTTPException(status_code=code, detail=res.get("error"))
+    return res
 
 
 @app.delete("/api/models/{model_id}")
