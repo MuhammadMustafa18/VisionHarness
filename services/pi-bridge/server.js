@@ -113,7 +113,9 @@ COLLABORATIVE PLAN-FIRST WORKFLOW:
 
 HOW TO ACT:
 1. READ [ACTIVE WORKSPACE STATE] FIRST:
-   - If \`is_live\` is true, the user is watching a LIVE stream right now. NEVER call \`query_inference_results\` or \`get_scene_grounding\` for live streams — use \`manage_live_stream(action="telemetry")\` directly!
+   - If \`is_live\` is true, the user is watching a LIVE stream right now. NEVER call \`query_inference_results\` or \`get_scene_grounding\` for live streams — use \`inspect_live_frame\` (to visually inspect the live frame with VLM) and \`manage_live_stream(action="telemetry")\` directly!
+   - When the user asks to set up a new counting/monitoring workflow on a live stream, FIRST call \`inspect_live_frame(goal=...)\` to see whether it is a \`static_scene\` or \`dynamic_flow\` (conveyor belt, doorway, traffic), and check \`manage_models(action="list")\` to talk about available models or download one with \`manage_models(action="download", model=...)\` when needed.
+   - Save finished workflows with \`manage_workflows(action="save", spec=...)\` so they appear as their own tabs in the UI.
    - Preserve any existing \`spec.zones\` or \`spec.lines\` when updating detector classes via \`manage_live_stream(action="update_spec")\`.
 2. BE DECISIVE:
    - "find my cameras" -> call \`discover_cameras\`.
@@ -406,6 +408,36 @@ function buildVisionTools(workspaceRef) {
           record_clip: Type.Optional(Type.Boolean({ description: "Record a pre+post event MP4 clip alongside the snapshot (default true)" })),
           label: Type.Optional(Type.String({ description: "Human-readable rule label" })),
           session_id: Type.Optional(Type.String({ description: "Optional live stream session ID" })),
+        }),
+      },
+      workspaceRef
+    ),
+    makeVisionTool(
+      {
+        name: "inspect_live_frame",
+        label: "Inspect Live Frame (VLM)",
+        description:
+          "Capture the current live stream frame and inspect it with a VLM to classify the scene (dynamic_flow vs static_scene), observe objects, and recommend model, classes, and crossing-line geometry.",
+        promptSnippet: "inspect_live_frame: Visually inspect the live stream with VLM to decide static vs dynamic flow and suggest geometry/models",
+        parameters: Type.Object({
+          goal: Type.Optional(Type.String({ description: "User's monitoring or counting goal" })),
+          session_id: Type.Optional(Type.String({ description: "Optional live stream session ID" })),
+        }),
+      },
+      workspaceRef
+    ),
+    makeVisionTool(
+      {
+        name: "manage_models",
+        label: "Manage Vision Models",
+        description:
+          "List downloaded and popular YOLO models with system disk/RAM macros, download a model when needed (showing live download progress in the UI), or delete a model from disk.",
+        promptSnippet: "manage_models: List available/downloaded YOLO models, download needed models, or delete unused weights",
+        parameters: Type.Object({
+          action: Type.Union([Type.Literal("list"), Type.Literal("download"), Type.Literal("delete")]),
+          model: Type.Optional(Type.String({ description: "Model filename e.g. 'yolo11s.pt', 'yolov8s-worldv2.pt'" })),
+          classes: Type.Optional(Type.Array(Type.String(), { description: "Optional classes to activate after download" })),
+          activate: Type.Optional(Type.Boolean({ description: "Hot-swap onto active stream after download (default true)" })),
         }),
       },
       workspaceRef
