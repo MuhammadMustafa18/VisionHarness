@@ -103,6 +103,15 @@ function formatToolSummary(tc: ToolCall): { title: string; detail: string; warni
 
   if (tc.status === "calling") {
     switch (tc.name) {
+      case "inspect_live_frame":
+        return { title: "Inspecting live frame (VLM)", detail: args.goal || "analyzing scene..." };
+      case "manage_models":
+        return {
+          title: args.action === "download" ? "Downloading model" : args.action === "delete" ? "Deleting model" : "Checking models",
+          detail: args.model || "scanning local & popular weights...",
+        };
+      case "manage_workflows":
+        return { title: "Saving workflow", detail: args.spec?.name || args.workflow_id || args.action || "updating..." };
       case "search_hf_models":
         return { title: "Searching Hugging Face models", detail: args.query ? `query: "${args.query}"` : "searching..." };
       case "load_custom_model":
@@ -303,7 +312,14 @@ export default function VisionHarnessApp() {
     window.addEventListener("mouseup", onMouseUp);
   };
   const [activeMediaFilter, setActiveMediaFilter] = useState<"all" | "live" | "videos" | "models" | "alerts">("all");
-  const [activeTab, setActiveTab] = useState<"workspace" | "wall" | "alerts" | "whatsapp" | "models">("workspace");
+  const [activeTab, setActiveTab] = useState<"workspace" | "wall" | "alerts" | "whatsapp" | "models" | "workflow">("workspace");
+  const [savedWorkflows, setSavedWorkflows] = useState<any[]>([]);
+  const [activeWorkflowId, setActiveWorkflowId] = useState<string | null>(null);
+  const [modelDownloadToast, setModelDownloadToast] = useState<{
+    model: string;
+    status: string;
+    message: string;
+  } | null>(null);
   const [liveWallStreams, setLiveWallStreams] = useState<any[]>([]);
   const [modelPoolStats, setModelPoolStats] = useState<{ count: number; loaded_models: string[] }>({ count: 0, loaded_models: [] });
   const [notifTgToken, setNotifTgToken] = useState("");
@@ -832,11 +848,51 @@ export default function VisionHarnessApp() {
     }
   };
 
+  const refreshSavedWorkflows = async () => {
+    try {
+      const res = await apiFetch("/api/workflows");
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) setSavedWorkflows(data);
+      }
+    } catch {}
+  };
+
   useEffect(() => {
     if (activeTab === "models" && !modelsInventory) {
       refreshModelsInventory();
     }
   }, [activeTab]);
+
+  useEffect(() => {
+    refreshSavedWorkflows();
+  }, []);
+
+  useEffect(() => {
+    if (!isPlanning && !downloadingModelId) return;
+    const t = setInterval(async () => {
+      try {
+        const res = await apiFetch("/api/models");
+        if (!res.ok) return;
+        const data = await res.json();
+        setModelsInventory(data);
+        const dlMap = data?.downloading || {};
+        const entries = Object.values(dlMap) as any[];
+        const activeDl = entries.find(e => e.status === "downloading") || entries.find(e => e.status === "completed");
+        if (activeDl) {
+          setModelDownloadToast({
+            model: activeDl.model,
+            status: activeDl.status,
+            message: activeDl.message || (activeDl.status === "completed" ? `${activeDl.model} ready` : `Downloading ${activeDl.model}...`),
+          });
+          if (activeDl.status === "completed") {
+            window.setTimeout(() => setModelDownloadToast(null), 4000);
+          }
+        }
+      } catch {}
+    }, 2000);
+    return () => clearInterval(t);
+  }, [isPlanning, downloadingModelId]);
   const [waMessageSelf, setWaMessageSelf] = useState(false);
   const [waCustomRecipient, setWaCustomRecipient] = useState("923178761858");
   const [waSendingTest, setWaSendingTest] = useState(false);
@@ -1781,6 +1837,8 @@ Capabilities:
     } finally {
       agentAbortRef.current = null;
       setIsPlanning(false);
+      refreshSavedWorkflows();
+      refreshModelsInventory();
     }
   };
 
@@ -2367,6 +2425,41 @@ Capabilities:
               )}
             </button>
           </div>
+
+          {/* Built Workflows Tabs */}
+          {savedWorkflows.length > 0 && (
+            <div className="px-3 pt-4 space-y-1">
+              {!sidebarCollapsed && (
+                <div className="px-3 pb-1 text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
+                  Workflows
+                </div>
+              )}
+              <div className="space-y-1 max-h-44 overflow-y-auto">
+                {savedWorkflows.map((wf: any) => {
+                  const isActiveWf = activeTab === "workflow" && activeWorkflowId === wf.id;
+                  return (
+                    <button
+                      key={wf.id}
+                      onClick={() => {
+                        setActiveWorkflowId(wf.id);
+                        setActiveTab("workflow");
+                        setSelectedComponent(null);
+                      }}
+                      className={`w-full h-8 flex items-center gap-2.5 px-3 rounded-xl text-[13px] font-medium transition-colors text-left border ${
+                        isActiveWf
+                          ? "bg-white/[0.09] border-white/[0.1] text-zinc-100"
+                          : "border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]"
+                      }`}
+                      title={wf.name || wf.id}
+                    >
+                      <Play className={`w-3.5 h-3.5 shrink-0 ${theme === "light" ? "text-[#007AFF]" : "text-[#0A84FF]"}`} strokeWidth={1.75} />
+                      {!sidebarCollapsed && <span className="truncate">{wf.name || wf.id}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Bottom Actions: Theme, Settings, Clear & Collapse */}
@@ -2467,6 +2560,8 @@ Capabilities:
               <MessageCircle className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
             ) : activeTab === "models" ? (
               <Cpu className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
+            ) : activeTab === "workflow" ? (
+              <Play className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
             ) : activeTab === "wall" ? (
               <Layers className="w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none" strokeWidth={1.6} />
             ) : (
@@ -2479,6 +2574,8 @@ Capabilities:
                 ? "WhatsApp"
                 : activeTab === "models"
                 ? "Models"
+                : activeTab === "workflow"
+                ? "Workflow"
                 : activeTab === "wall"
                 ? "Live wall"
                 : selectedComponent
@@ -2493,13 +2590,15 @@ Capabilities:
                 ? "Notification Gateways"
                 : activeTab === "models"
                 ? "Library & Storage"
+                : activeTab === "workflow"
+                ? (savedWorkflows.find(w => w.id === activeWorkflowId)?.name || activeWorkflowId || "Saved Workflow")
                 : activeTab === "wall"
                 ? "Multi-camera"
                 : "Vision workspace"}
             </span>
           </div>
           <div className="flex items-center gap-2 text-zinc-400 text-xs shrink-0">
-            {(activeTab === "alerts" || activeTab === "whatsapp" || activeTab === "models") ? (
+            {(activeTab === "alerts" || activeTab === "whatsapp" || activeTab === "models" || activeTab === "workflow") ? (
               <button
                 type="button"
                 onClick={() => setActiveTab("workspace")}
@@ -3305,6 +3404,97 @@ Capabilities:
                 );
               })()}
             </div>
+          </div>
+        ) : activeTab === "workflow" ? (
+          /* =========================================================================
+             BUILT WORKFLOW TAB VIEW
+             ========================================================================= */
+          <div className="flex-1 overflow-y-auto px-8 py-10 select-text bg-[var(--bg-app)]">
+            {(() => {
+              const wf = savedWorkflows.find((w: any) => w.id === activeWorkflowId);
+              if (!wf) {
+                return (
+                  <div className="max-w-2xl mx-auto rounded-2xl border border-white/[0.08] bg-[#121316] p-8 text-center text-xs text-zinc-500">
+                    Workflow not found.
+                  </div>
+                );
+              }
+              return (
+                <div className="max-w-3xl mx-auto space-y-6">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                      <div className="text-xs font-mono text-zinc-500 uppercase tracking-wider mb-1">
+                        Saved Workflow · {wf.id}
+                      </div>
+                      <h2 className="text-2xl font-semibold text-white tracking-tight">{wf.name || wf.id}</h2>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setWorkspaceState(prev => ({ ...prev, spec: wf }));
+                          if (wf.detector?.classes?.length) setLiveDetectorClasses(wf.detector.classes);
+                          if (typeof wf.detector?.confidence === "number") setLiveDetectorConfidence(wf.detector.confidence);
+                          try {
+                            await apiFetch(`/api/live/${activeSessionId}/update-spec`, {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify(wf),
+                            });
+                          } catch {}
+                          setActiveTab("workspace");
+                        }}
+                        className="h-8 px-3.5 rounded-full bg-[#0A84FF] hover:bg-[#007AFF] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>Apply to Live Stream</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!confirm(`Delete workflow "${wf.name || wf.id}"?`)) return;
+                          await apiFetch(`/api/workflows/${encodeURIComponent(wf.id)}`, { method: "DELETE" });
+                          await refreshSavedWorkflows();
+                          setActiveTab("workspace");
+                        }}
+                        className="h-8 px-3 rounded-full bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-400 text-xs font-medium flex items-center gap-1 transition-colors"
+                      >
+                        <Trash className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="vh-chat-panel rounded-[22px] p-4 space-y-1">
+                      <div className="text-[11px] text-zinc-400">Model</div>
+                      <div className="text-sm font-semibold text-zinc-100 truncate font-mono">{wf.detector?.model || "yolo11n.pt"}</div>
+                    </div>
+                    <div className="vh-chat-panel rounded-[22px] p-4 space-y-1">
+                      <div className="text-[11px] text-zinc-400">Classes</div>
+                      <div className="text-sm font-semibold text-zinc-100 truncate">{(wf.detector?.classes || ["person"]).join(", ")}</div>
+                    </div>
+                    <div className="vh-chat-panel rounded-[22px] p-4 space-y-1">
+                      <div className="text-[11px] text-zinc-400">Confidence</div>
+                      <div className="text-sm font-semibold text-zinc-100 tabular-nums">{Math.round((wf.detector?.confidence ?? 0.25) * 100)}%</div>
+                    </div>
+                    <div className="vh-chat-panel rounded-[22px] p-4 space-y-1">
+                      <div className="text-[11px] text-zinc-400">Geometry</div>
+                      <div className="text-sm font-semibold text-zinc-100 tabular-nums">
+                        {(wf.zones?.length || 0)} zones · {(wf.lines?.length || 0)} lines
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#121316] p-4 space-y-2">
+                    <div className="text-xs font-medium text-zinc-400">Workflow Spec (JSON)</div>
+                    <pre className="text-[11.5px] font-mono text-zinc-300 overflow-x-auto leading-relaxed">
+                      {JSON.stringify(wf, null, 2)}
+                    </pre>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         ) : selectedComponent ? (
           <div className="flex-1 overflow-y-auto px-8 py-10 select-text">
@@ -4122,6 +4312,27 @@ Capabilities:
           </div>
         )}
       </main>
+
+      {/* Model Download Progress Notification */}
+      {modelDownloadToast && (
+        <div className="fixed bottom-4 left-4 z-50 w-72 rounded-2xl p-3 vh-liquid-glass flex items-center gap-3 shadow-2xl">
+          <div className="w-8 h-8 rounded-xl bg-[#0A84FF]/20 flex items-center justify-center shrink-0">
+            {modelDownloadToast.status === "downloading" ? (
+              <Loader2 className="w-4 h-4 text-[#0A84FF] animate-spin" />
+            ) : (
+              <Check className="w-4 h-4 text-emerald-400" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-zinc-100 truncate">
+              {modelDownloadToast.status === "downloading" ? "Downloading Model" : "Model Ready"}
+            </div>
+            <div className="text-[11px] font-mono text-zinc-400 truncate">
+              {modelDownloadToast.message}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Apple HIG Liquid Glass Foreground Notification Banner */}
       {foregroundToastAlert && activeTab !== "alerts" && (
