@@ -39,18 +39,15 @@ if os.path.exists(cctv_tracker):
 # uvicorn and VisionHarness submodules resolved dynamically.
 hiddenimports += collect_submodules("uvicorn")
 hiddenimports += collect_submodules("visionharness.harness")
+hiddenimports += collect_submodules("visionharness.runtime")
 hiddenimports += [
     "visionharness.server",
     "visionharness.desktop_server",
     "visionharness.mcp_server",
-    "visionharness.runtime.model_hub",
-    "visionharness.runtime.model_pool",
-    "visionharness.runtime.vlm_verifier",
-    "visionharness.runtime.notifier",
-    "visionharness.runtime.system_compat",
     "requests",
     "psutil",
     "multipart",
+    "yt_dlp",
 ]
 
 a = Analysis(
