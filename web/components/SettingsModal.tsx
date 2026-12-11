@@ -113,7 +113,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSaveNotifConfig,
 }) => {
   const [section, setSection] = useState<SettingsSection>("providers");
-  const [selectedProvider, setSelectedProvider] = useState<"antigravity" | "pi" | "native">(activeProvider);
+  const [selectedProvider, setSelectedProvider] = useState<"antigravity" | "codex" | "claude" | "pi" | "native">(activeProvider);
   const [searchQuery, setSearchQuery] = useState("");
   const [checking, setChecking] = useState(false);
 
@@ -168,7 +168,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     : "LOCAL-PC";
 
   const providersList: Array<{
-    id: "antigravity" | "pi" | "native";
+    id: "antigravity" | "codex" | "claude" | "pi" | "native";
     name: string;
     version?: string;
     subtitle: string;
@@ -178,7 +178,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     {
       id: "antigravity",
       name: "Antigravity",
-      version: agyVersion ? `v${agyVersion}` : undefined,
+      version: agyVersion ? `v${agyVersion}` : "ACP",
       subtitle: !agyInstalled
         ? "Not found · Install agy CLI"
         : agyAuthenticated
@@ -186,6 +186,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         : "Sign-in required · Click to authenticate",
       ok: agyInstalled && agyAuthenticated,
       icon: <Sparkles className="w-4 h-4 text-blue-400" strokeWidth={1.6} />,
+    },
+    {
+      id: "codex",
+      name: "Codex",
+      version: "ACP",
+      subtitle: "ChatGPT Plus / Pro subscription (codex CLI)",
+      ok: false,
+      icon: <Terminal className="w-4 h-4 text-emerald-400" strokeWidth={1.6} />,
+    },
+    {
+      id: "claude",
+      name: "Claude Code",
+      version: "ACP",
+      subtitle: "Claude Pro / Max subscription (claude CLI)",
+      ok: false,
+      icon: <Sparkles className="w-4 h-4 text-orange-400" strokeWidth={1.6} />,
     },
     {
       id: "pi",
@@ -490,8 +506,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             onClick={(e) => {
                               e.stopPropagation();
                               setSelectedProvider(prov.id);
-                              setActiveProvider(prov.id);
-                              onSaveProviderConfig(prov.id);
+                              if (prov.id === "antigravity" || prov.id === "pi" || prov.id === "native") {
+                                setActiveProvider(prov.id);
+                                onSaveProviderConfig(prov.id);
+                              }
                             }}
                             title={`Activate ${prov.name}`}
                             className={`mt-0.5 w-8 h-[18px] rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
@@ -543,7 +561,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <p className="text-[11.5px] text-zinc-500 leading-relaxed">
                             {agyAuthMessage ||
                               (agyInstalled
-                                ? "Spawns your local agy CLI over Agent Client Protocol (ACP) with all 19 VisionOps MCP tools attached."
+                                ? "Spawns your local agy CLI over Agent Client Protocol (ACP) with all 21 VisionOps MCP tools attached."
                                 : "Could not find the Antigravity CLI ('agy') on PATH. Install agy or switch to Pi Agent (BYOK).")}
                           </p>
                         </div>
@@ -610,6 +628,107 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 }`}
                               >
                                 {agyAuthenticated ? "Switch account" : "Sign in with Google"}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {(selectedProvider === "codex" || selectedProvider === "claude") && (
+                      <>
+                        <div className="flex items-center gap-2.5">
+                          {selectedProvider === "codex" ? (
+                            <Terminal className="w-4 h-4 text-emerald-400" strokeWidth={1.6} />
+                          ) : (
+                            <Sparkles className="w-4 h-4 text-orange-400" strokeWidth={1.6} />
+                          )}
+                          <h3 className="text-sm font-medium text-zinc-100">
+                            {selectedProvider === "codex" ? "Codex" : "Claude Code"}
+                          </h3>
+                          <span className="text-xs font-mono text-zinc-500">ACP</span>
+                        </div>
+
+                        <div className="space-y-1.5 pb-4 border-b border-white/[0.06]">
+                          <div className="text-xs font-medium text-zinc-300">Status</div>
+                          <div className="flex items-center gap-2 text-xs">
+                            <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" strokeWidth={1.75} />
+                            <span className="text-amber-300">
+                              {selectedProvider === "codex"
+                                ? "Connect your ChatGPT Plus/Pro subscription via codex CLI"
+                                : "Connect your Claude Pro/Max subscription via claude CLI"}
+                            </span>
+                          </div>
+                          <p className="text-[11.5px] text-zinc-500 leading-relaxed">
+                            {selectedProvider === "codex"
+                              ? "Spawns your local codex CLI over Agent Client Protocol (ACP) with all 21 VisionOps MCP tools attached—no separate API billing."
+                              : "Spawns your local claude CLI over Agent Client Protocol (ACP) with all 21 VisionOps MCP tools attached—no separate API billing."}
+                          </p>
+                        </div>
+
+                        <div className="space-y-4">
+                          <div className="text-xs font-medium text-zinc-300">Runtime</div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-[1fr_240px] gap-3 items-center">
+                            <div>
+                              <div className="text-xs font-medium text-zinc-200">Model</div>
+                              <div className="text-[11px] text-zinc-500 mt-0.5">
+                                Choose which {selectedProvider === "codex" ? "Codex" : "Claude"} model powers ACP turns
+                              </div>
+                            </div>
+                            <select
+                              style={{ colorScheme: "dark" }}
+                              className="h-8 px-2.5 rounded-lg bg-[#09090b] border border-white/[0.09] text-xs font-mono text-zinc-200 outline-none cursor-pointer"
+                            >
+                              {selectedProvider === "codex" ? (
+                                <>
+                                  <option value="">Default (codex active model)</option>
+                                  <option value="gpt-5.3-codex">gpt-5.3-codex</option>
+                                  <option value="gpt-5-codex">gpt-5-codex</option>
+                                </>
+                              ) : (
+                                <>
+                                  <option value="">Default (claude active model)</option>
+                                  <option value="claude-sonnet-4-5">claude-sonnet-4-5</option>
+                                  <option value="claude-opus-4-5">claude-opus-4-5</option>
+                                </>
+                              )}
+                            </select>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-[1fr_240px] gap-3 items-center">
+                            <div>
+                              <div className="text-xs font-medium text-zinc-200">CLI command</div>
+                              <div className="text-[11px] text-zinc-500 mt-0.5">
+                                Local subscription CLI expected on PATH
+                              </div>
+                            </div>
+                            <input
+                              type="text"
+                              readOnly
+                              value={selectedProvider === "codex" ? "codex --acp" : "claude --acp"}
+                              className="h-8 px-2.5 rounded-lg bg-[#09090b] border border-white/[0.08] text-xs font-mono text-zinc-400 outline-none"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-[1fr_240px] gap-3 items-center pt-1">
+                            <div>
+                              <div className="text-xs font-medium text-zinc-200">
+                                {selectedProvider === "codex" ? "OpenAI / ChatGPT account" : "Anthropic / Claude account"}
+                              </div>
+                              <div className="text-[11px] text-zinc-500 mt-0.5">
+                                {selectedProvider === "codex"
+                                  ? "Sign in once via `codex login`. Credentials stay in your local profile."
+                                  : "Sign in once via `claude login`. Credentials stay in your local profile."}
+                              </div>
+                            </div>
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={handleRefreshAll}
+                                className="h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-200 text-xs font-medium transition-colors"
+                              >
+                                {selectedProvider === "codex" ? "Check codex CLI" : "Check claude CLI"}
                               </button>
                             </div>
                           </div>
@@ -730,15 +849,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </span>
                       <button
                         type="button"
-                        disabled={providerSaving}
-                        onClick={() => onSaveProviderConfig(selectedProvider)}
+                        disabled={providerSaving || selectedProvider === "codex" || selectedProvider === "claude"}
+                        onClick={() => onSaveProviderConfig(selectedProvider === "codex" || selectedProvider === "claude" ? "antigravity" : selectedProvider)}
                         className="h-8 px-3.5 rounded-lg bg-zinc-100 hover:bg-white disabled:opacity-50 text-zinc-950 text-xs font-medium transition-colors shrink-0"
                       >
                         {providerSaving
                           ? "Saving..."
                           : activeProvider === selectedProvider
                           ? "Save changes"
-                          : `Save & activate ${selectedProvider === "antigravity" ? "Antigravity" : selectedProvider === "native" ? "Native" : "Pi"}`}
+                          : `Save & activate ${selectedProvider === "antigravity" ? "Antigravity" : selectedProvider === "codex" ? "Codex" : selectedProvider === "claude" ? "Claude Code" : selectedProvider === "native" ? "Native" : "Pi"}`}
                       </button>
                     </div>
                   </div>
