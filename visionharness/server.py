@@ -984,6 +984,20 @@ def update_live_perf_config(session_id: str, req: LivePerfConfigRequest):
     return {"status": "ok", "session_id": session_id, **perf}
 
 
+class LiveWidgetsRequest(BaseModel):
+    cards: List[Dict[str, Any]] = []
+
+
+@app.post("/api/live/{session_id}/widgets")
+def update_live_widgets(session_id: str, req: LiveWidgetsRequest):
+    """Pin custom telemetry/status cards below the live CCTV stream canvas."""
+    worker = LiveStreamRegistry.get(session_id)
+    if not worker:
+        raise HTTPException(status_code=404, detail="Live stream not found.")
+    saved = worker.set_dashboard_cards(req.cards)
+    return {"status": "ok", "session_id": session_id, "cards": saved}
+
+
 @app.post("/api/ocr/read")
 async def ocr_read_image(file: UploadFile = File(...), min_conf: float = 0.45):
     """Run lightweight RapidOCR on an uploaded image/crop (e.g. license plate, sign, receipt)."""
