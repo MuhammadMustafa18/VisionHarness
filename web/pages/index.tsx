@@ -334,8 +334,19 @@ export default function VisionHarnessApp() {
       const res = await apiFetch("/api/live/streams", { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
-      setLiveWallStreams(Array.isArray(data.streams) ? data.streams : []);
+      const streams = Array.isArray(data.streams) ? data.streams : [];
+      setLiveWallStreams(streams);
       if (data.model_pool) setModelPoolStats(data.model_pool);
+      const activeStream = streams.find((s: any) => s.session_id === activeSessionId);
+      if (activeStream) {
+        if (typeof activeStream.fps === "number") setLiveFps(activeStream.fps);
+        if (typeof activeStream.infer_fps === "number") setLiveInferFps(activeStream.infer_fps);
+        if (typeof activeStream.detect_stride === "number") setLiveDetectStride(activeStream.detect_stride);
+        if (typeof activeStream.live_imgsz === "number") setLiveImgsz(activeStream.live_imgsz);
+        if (typeof activeStream.runtime_backend === "string" && activeStream.runtime_backend) {
+          setLiveRuntimeBackend(activeStream.runtime_backend);
+        }
+      }
     } catch {}
   };
 
@@ -3997,7 +4008,7 @@ Capabilities:
                                   Runtime
                                 </span>
                                 <span className="text-[10.5px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-white/[0.08] border border-white/[0.12] text-zinc-200">
-                                  {liveRuntimeBackend} · {liveFps.toFixed(0)} fps{liveDetectStride > 1 ? ` (${liveInferFps.toFixed(0)} det)` : ""}
+                                  {liveRuntimeBackend} · {liveFps.toFixed(0)} fps{liveInferFps > 0 ? ` (${liveInferFps.toFixed(0)} det)` : ""}
                                 </span>
                               </div>
 
