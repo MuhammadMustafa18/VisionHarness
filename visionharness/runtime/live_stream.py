@@ -757,27 +757,22 @@ class LiveCameraWorker:
             if not os.path.exists(tracker_cfg):
                 tracker_cfg = "bytetrack.yaml"
             infer_lock = self._model_handle.infer_lock if self._model_handle else None
+            infer_device = self._model_handle.infer_device if self._model_handle else None
+            track_kwargs: Dict[str, Any] = {
+                "persist": True,
+                "tracker": tracker_cfg,
+                "imgsz": self.live_imgsz,
+                "conf": self.spec.detector.confidence,
+                "classes": class_ids,
+                "verbose": False,
+            }
+            if infer_device:
+                track_kwargs["device"] = infer_device
             if infer_lock:
                 with infer_lock:
-                    results = self.model.track(
-                        raw,
-                        persist=True,
-                        tracker=tracker_cfg,
-                        imgsz=self.live_imgsz,
-                        conf=self.spec.detector.confidence,
-                        classes=class_ids,
-                        verbose=False
-                    )[0]
+                    results = self.model.track(raw, **track_kwargs)[0]
             else:
-                results = self.model.track(
-                    raw,
-                    persist=True,
-                    tracker=tracker_cfg,
-                    imgsz=self.live_imgsz,
-                    conf=self.spec.detector.confidence,
-                    classes=class_ids,
-                    verbose=False
-                )[0]
+                results = self.model.track(raw, **track_kwargs)[0]
 
             detections = sv.Detections.from_ultralytics(results)
 

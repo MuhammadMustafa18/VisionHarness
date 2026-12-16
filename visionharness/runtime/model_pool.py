@@ -22,11 +22,13 @@ class SharedModelHandle:
         model_name: str,
         model: YOLO,
         runtime_backend: str = "pytorch",
+        infer_device: Optional[str] = None,
     ) -> None:
         self.key = key
         self.model_name = model_name
         self.model = model
         self.runtime_backend = runtime_backend
+        self.infer_device = infer_device
         self.infer_lock = threading.Lock()
 
 
@@ -45,26 +47,44 @@ class ModelPool:
         return norm
 
     @classmethod
-    def _resolve_accelerated_model(cls, resolved: str) -> Tuple[str, str]:
-        """Auto-select and cache OpenVINO or ONNX Runtime exports on CPU when installed."""
+    def _detect_openvino_device(cls) -> Tuple[str, Optional[str]]:
+        """Prefer Intel integrated/discrete GPU ('xpu') when OpenVINO exposes a GPU device."""
+        override = os.getenv("VISIONHARNESS_OPENVINO_DEVICE", "auto").strip().lower()
+        if override == "cpu":
+            return "openvino", None
+        if override in ("gpu", "xpu"):
+            return "openvino-gpu", "xpu"
+        try:
+            import openvino as ov
+            devs = [str(d).upper() for d in ov.Core().available_devices]
+            if any(d.startswith("GPU") for d in devs):
+                return "openvino-gpu", "xpu"
+        except Exception:
+            pass
+        return "openvino", None
+
+    @classmethod
+    def _resolve_accelerated_model(cls, resolved: str) -> Tuple[str, str, Optional[str]]:
+        """Auto-select and cache OpenVINO (Intel GPU/CPU) or ONNX Runtime exports when installed."""
         lower = resolved.lower()
         if lower.endswith("_openvino_model") or os.path.isdir(resolved):
-            return resolved, "openvino"
+            ov_tag, ov_dev = cls._detect_openvino_device()
+            return resolved, ov_tag, ov_dev
         if lower.endswith(".onnx"):
-            return resolved, "onnx"
+            return resolved, "onnx", None
         if not lower.endswith(".pt") or "world" in lower:
-            return resolved, "pytorch"
+            return resolved, "pytorch", None
 
         pref = os.getenv("VISIONHARNESS_INFERENCE_BACKEND", "auto").strip().lower()
         if pref in ("pytorch", "pt", "torch"):
-            return resolved, "pytorch"
+            return resolved, "pytorch", None
 
         try:
             import torch
             if torch.cuda.is_available() and pref == "auto":
-                return resolved, "pytorch-cuda"
+                return resolved, "pytorch-cuda", None
             if hasattr(torch.backends, "mps") and torch.backends.mps.is_available() and pref == "auto":
-                return resolved, "pytorch-mps"
+                return resolved, "pytorch-mps", None
         except Exception:
             pass
 
@@ -72,14 +92,15 @@ class ModelPool:
         stem = resolved[:-3]
 
         if pref in ("auto", "openvino") and importlib.util.find_spec("openvino") is not None:
+            ov_tag, ov_dev = cls._detect_openvino_device()
             ov_dir = f"{stem}_openvino_model"
             if os.path.isdir(ov_dir):
-                return ov_dir, "openvino"
+                return ov_dir, ov_tag, ov_dev
             try:
                 print(f"[ModelPool] Exporting {os.path.basename(resolved)} to OpenVINO (imgsz={imgsz})...")
                 exported = YOLO(resolved).export(format="openvino", imgsz=imgsz)
                 if exported and os.path.exists(str(exported)):
-                    return str(exported), "openvino"
+                    return str(exported), ov_tag, ov_dev
             except Exception as exc:
                 print(f"[ModelPool] OpenVINO export failed for {resolved}, falling back to PyTorch: {exc}")
 
@@ -89,16 +110,16 @@ class ModelPool:
         ):
             onnx_path = f"{stem}.onnx"
             if os.path.isfile(onnx_path):
-                return onnx_path, "onnx"
+                return onnx_path, "onnx", None
             try:
                 print(f"[ModelPool] Exporting {os.path.basename(resolved)} to ONNX (imgsz={imgsz})...")
                 exported = YOLO(resolved).export(format="onnx", imgsz=imgsz)
                 if exported and os.path.exists(str(exported)):
-                    return str(exported), "onnx"
+                    return str(exported), "onnx", None
             except Exception as exc:
                 print(f"[ModelPool] ONNX export failed for {resolved}, falling back to PyTorch: {exc}")
 
-        return resolved, "pytorch"
+        return resolved, "pytorch", None
 
     @classmethod
     def acquire(
@@ -123,7 +144,7 @@ class ModelPool:
                 return existing
 
         # Load outside the global pool lock so other cameras aren't blocked during disk/GPU load
-        load_target, runtime_backend = cls._resolve_accelerated_model(resolved)
+        load_target, runtime_backend, infer_device = cls._resolve_accelerated_model(resolved)
         model = YOLO(load_target)
         if "world" in resolved.lower() and classes:
             try:
@@ -136,6 +157,7 @@ class ModelPool:
             model_name=resolved,
             model=model,
             runtime_backend=runtime_backend,
+            infer_device=infer_device,
         )
         with cls._lock:
             existing = cls._models.get(key)
