@@ -87,7 +87,22 @@ def get_system_profile(cache_dir: Optional[str] = None) -> Dict[str, Any]:
         importlib.util.find_spec("onnxruntime") is not None
         or importlib.util.find_spec("onnxruntime_gpu") is not None
     )
+    openvino_available = importlib.util.find_spec("openvino") is not None
+    tensorrt_available = importlib.util.find_spec("tensorrt") is not None
     ultralytics_version = _safe_pkg_version("ultralytics")
+
+    if device == "cuda" and tensorrt_available:
+        recommended_runtime = "tensorrt"
+    elif device == "cuda":
+        recommended_runtime = "pytorch-cuda"
+    elif device == "mps":
+        recommended_runtime = "pytorch-mps"
+    elif openvino_available:
+        recommended_runtime = "openvino"
+    elif onnxruntime_available:
+        recommended_runtime = "onnx"
+    else:
+        recommended_runtime = "pytorch"
 
     # Compute recommended limits based on detected hardware
     if device == "cuda":
@@ -112,7 +127,12 @@ def get_system_profile(cache_dir: Optional[str] = None) -> Dict[str, Any]:
         else:
             recommended_max_mb = 100.0
             recommended_tiers = ["n", "s"]
-        typical_fps = 12.0
+        if openvino_available:
+            typical_fps = 24.0
+        elif onnxruntime_available:
+            typical_fps = 16.0
+        else:
+            typical_fps = 12.0
 
     return {
         "device": device,
@@ -128,6 +148,9 @@ def get_system_profile(cache_dir: Optional[str] = None) -> Dict[str, Any]:
         "torch_version": torch_version,
         "ultralytics_version": ultralytics_version,
         "onnxruntime_available": onnxruntime_available,
+        "openvino_available": openvino_available,
+        "tensorrt_available": tensorrt_available,
+        "recommended_runtime": recommended_runtime,
         "recommended_max_model_mb": recommended_max_mb,
         "recommended_tiers": recommended_tiers,
     }
@@ -226,6 +249,9 @@ def check_model_compatibility(
             "ram_available_gb": ram_avail_gb,
             "disk_free_gb": disk_free_gb,
             "onnxruntime_available": sys_info.get("onnxruntime_available"),
+            "openvino_available": sys_info.get("openvino_available"),
+            "tensorrt_available": sys_info.get("tensorrt_available"),
+            "recommended_runtime": sys_info.get("recommended_runtime"),
             "ultralytics_version": sys_info.get("ultralytics_version"),
             "recommended_max_model_mb": max_rec_mb,
         },
