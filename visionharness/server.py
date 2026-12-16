@@ -984,6 +984,27 @@ def update_live_perf_config(session_id: str, req: LivePerfConfigRequest):
     return {"status": "ok", "session_id": session_id, **perf}
 
 
+@app.post("/api/ocr/read")
+async def ocr_read_image(file: UploadFile = File(...), min_conf: float = 0.45):
+    """Run lightweight RapidOCR on an uploaded image/crop (e.g. license plate, sign, receipt)."""
+    import cv2
+    import numpy as np
+    from visionharness.runtime.ocr_reader import is_ocr_available, read_text
+
+    if not is_ocr_available():
+        raise HTTPException(
+            status_code=503,
+            detail="OCR engine not installed. Run: pip install rapidocr-onnxruntime",
+        )
+    raw = await file.read()
+    arr = np.frombuffer(raw, dtype=np.uint8)
+    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if img is None:
+        raise HTTPException(status_code=400, detail="Could not decode uploaded image.")
+    res = read_text(img, min_conf=min_conf)
+    return {"status": "ok", **res}
+
+
 class NotificationConfigRequest(BaseModel):
     telegram_bot_token: Optional[str] = None
     telegram_chat_id: Optional[str] = None
