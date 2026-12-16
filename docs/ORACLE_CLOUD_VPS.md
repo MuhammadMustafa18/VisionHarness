@@ -9,7 +9,7 @@ Run VisionHarness 24/7 on an Oracle Cloud Always-Free VM and connect from your P
 1. Open [Oracle Cloud Console](https://cloud.oracle.com/) → **Build → Compute → Create a VM instance**.
 2. **Image and shape:**
    - **Image:** Click **Change image** → select **Canonical Ubuntu** (22.04 or 24.04) *(or keep Oracle Linux 9, which uses SSH user `opc`)*.
-   - **Shape:** Click **Change shape** → **Ampere** → **VM.Standard.A1.Flex** (Always Free, 1–4 OCPUs, 6–24 GB RAM; fallback: `VM.Standard.E2.1.Micro`).
+   - **Shape:** Click **Change shape** → **Ampere** → **VM.Standard.A1.Flex** (Always Free, 1–4 OCPUs, 6–24 GB RAM; fallback: **Specialty and previous generation → `VM.Standard.E2.1.Micro`**, or **AMD → `VM.Standard.E3.Flex` / `E4.Flex`** if free-tier shapes are out of capacity in your region).
 3. **Security:** Leave defaults → **Next**.
 4. **Networking:**
    - Ensure **Automatically assign public IPv4 address** is selected.
