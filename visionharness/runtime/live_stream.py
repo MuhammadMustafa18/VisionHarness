@@ -508,9 +508,23 @@ class LiveCameraWorker:
                 self.line_zones.append(lz)
                 self.line_annotators.append(lza)
 
+    def _prefer_rtsp_substream(self, url: str) -> str:
+        """Optionally rewrite Hikvision/Dahua main-stream RTSP URLs to sub-stream for lighter CPU decode."""
+        if not isinstance(url, str) or not url.lower().startswith("rtsp://"):
+            return url
+        if os.getenv("VISIONHARNESS_RTSP_SUBSTREAM", "0").lower() not in ("1", "true", "yes"):
+            return url
+        import re as _re
+        # Hikvision: /Streaming/Channels/101 -> /Streaming/Channels/102
+        rewritten = _re.sub(r"(/Streaming/Channels/\d+)01\b", r"\g<1>02", url, flags=_re.IGNORECASE)
+        # Dahua: subtype=0 -> subtype=1
+        rewritten = _re.sub(r"(\bsubtype=)0\b", r"\g<1>1", rewritten, flags=_re.IGNORECASE)
+        return rewritten
+
     def _open_capture(self, source):
         """Open VideoCapture with TCP RTSP transport and bounded timeouts."""
         if isinstance(source, str) and (source.startswith("rtsp://") or source.startswith("http://") or source.startswith("https://")):
+            source = self._prefer_rtsp_substream(source)
             os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|stimeout;5000000"
             cap = cv2.VideoCapture(source, cv2.CAP_FFMPEG)
             cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000)
