@@ -10,6 +10,9 @@ ultralytics>=8.3.0
 supervision>=0.24.0
 opencv-python-headless>=4.8.0
 numpy>=1.24.0
+# Optional CPU acceleration (auto-detected by ModelPool when installed):
+# openvino>=2024.4.0       # 2-3x faster on Intel CPUs & iGPUs
+# onnxruntime>=1.18.0      # ~1.5x faster cross-platform CPU inference
 
 # Server & CLI tooling
 click>=8.1.0
