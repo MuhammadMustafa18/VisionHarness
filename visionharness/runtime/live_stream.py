@@ -83,9 +83,14 @@ class LiveCameraWorker:
         self._last_processed_seq = -1
         self._frame_event = threading.Event()
         self.live_imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "640"))
+        self.detect_stride = max(1, int(os.getenv("VISIONHARNESS_DETECT_STRIDE", "1")))
+        self._stride_counter = 0
+        self._last_detections: Optional[sv.Detections] = None
+        self._last_labels: List[str] = []
         
         # Telemetry metrics
         self.fps = 0.0
+        self.infer_fps = 0.0
         self.total_frames = 0
         self.active_tracks = 0
         self.total_entered = 0
@@ -609,6 +614,32 @@ class LiveCameraWorker:
             update_live_stream_spec(self.session_id, dumped)
         return bool(enabled)
 
+    def set_perf_config(
+        self,
+        detect_stride: Optional[int] = None,
+        imgsz: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Dynamically adjust detection stride (1-8) and inference resolution (imgsz)."""
+        with self.lock:
+            if not self.spec.metadata:
+                self.spec.metadata = {}
+            if detect_stride is not None:
+                self.detect_stride = max(1, min(8, int(detect_stride)))
+                self.spec.metadata["detect_stride"] = self.detect_stride
+            if imgsz is not None:
+                clamped = max(160, min(1280, int(imgsz)))
+                # Round to nearest multiple of 32 for YOLO stride compatibility
+                self.live_imgsz = max(160, int(round(clamped / 32.0) * 32))
+                self.spec.metadata["live_imgsz"] = self.live_imgsz
+            dumped = self.spec.model_dump()
+        if self.stream_url != "push":
+            update_live_stream_spec(self.session_id, dumped)
+        return {
+            "detect_stride": self.detect_stride,
+            "live_imgsz": self.live_imgsz,
+            "runtime_backend": self._model_handle.runtime_backend if self._model_handle else "pytorch",
+        }
+
     def _motion_gate_enabled(self) -> bool:
         meta = getattr(self.spec, "metadata", None) or {}
         if "motion_gate" in meta:
@@ -635,6 +666,7 @@ class LiveCameraWorker:
     def _inference_loop(self):
         """Runs YOLO detection + ByteTrack on the latest available frame."""
         last_t = time.time()
+        last_infer_t = last_t
         fps_smoothing = 0.9
         last_idle_jpeg_ts = 0.0
 
@@ -660,6 +692,56 @@ class LiveCameraWorker:
                         self.last_jpeg_bytes = jpeg.tobytes()
                     last_idle_jpeg_ts = now_idle
                 time.sleep(0.05)
+                continue
+
+            self._stride_counter += 1
+            stride = max(1, int(self.detect_stride))
+            run_detect = (
+                stride <= 1
+                or self._last_detections is None
+                or (self._stride_counter % stride) == 1
+            )
+
+            if not run_detect:
+                # Decoupled display frame: reuse cached detections on fresh frame for smooth 30fps UX
+                annotated = raw.copy()
+                cached_det = self._last_detections
+                cached_labels = self._last_labels
+                out_cfg = getattr(self.spec, "output", None)
+                draw_trails = getattr(out_cfg, "draw_trails", True)
+                draw_boxes = getattr(out_cfg, "draw_bounding_boxes", True)
+                draw_ids = getattr(out_cfg, "draw_tracking_ids", True)
+
+                if cached_det is not None and len(cached_det) > 0:
+                    if draw_trails and self.trace_annotator and cached_det.tracker_id is not None:
+                        annotated = self.trace_annotator.annotate(scene=annotated, detections=cached_det)
+                    if draw_boxes and self.box_annotator:
+                        annotated = self.box_annotator.annotate(scene=annotated, detections=cached_det)
+                    if draw_ids and self.label_annotator and cached_labels:
+                        annotated = self.label_annotator.annotate(
+                            scene=annotated, detections=cached_det, labels=cached_labels
+                        )
+
+                for pz, (pza_clear, pza_breach) in zip(self.polygon_zones, self.polygon_annotators):
+                    pza = pza_breach if self.current_inside > 0 else pza_clear
+                    annotated = pza.annotate(scene=annotated)
+                for lz, lza in zip(self.line_zones, self.line_annotators):
+                    annotated = lza.annotate(frame=annotated, line_counter=lz)
+
+                now = time.time()
+                instant_fps = 1.0 / (now - last_t) if (now - last_t) > 0 else 30.0
+                last_t = now
+                self.fps = round(self.fps * fps_smoothing + instant_fps * (1.0 - fps_smoothing), 1)
+                self.total_frames += 1
+
+                _, jpeg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 68])
+                jpeg_bytes = jpeg.tobytes()
+                with self.lock:
+                    self.last_annotated_frame = annotated
+                    self.last_jpeg_bytes = jpeg_bytes
+                    if (now - self._last_ring_sample_time) >= 0.18:
+                        self._clip_ring.append((now, jpeg_bytes))
+                        self._last_ring_sample_time = now
                 continue
 
             # Class mapping
@@ -785,8 +867,8 @@ class LiveCameraWorker:
                 annotated = self.trace_annotator.annotate(scene=annotated, detections=detections)
             if draw_boxes and self.box_annotator:
                 annotated = self.box_annotator.annotate(scene=annotated, detections=detections)
+            labels = []
             if draw_ids and self.label_annotator and len(detections) > 0:
-                labels = []
                 for idx_l in range(len(detections)):
                     cls_name = primary_cls
                     if detections.class_id is not None and idx_l < len(detections.class_id) and self.model:
@@ -796,6 +878,9 @@ class LiveCameraWorker:
                     else:
                         labels.append(cls_name)
                 annotated = self.label_annotator.annotate(scene=annotated, detections=detections, labels=labels)
+
+            self._last_detections = detections
+            self._last_labels = labels
 
             # Polygon / Line overlays (red polygon on breach, emerald when clear)
             for pz, (pza_clear, pza_breach) in zip(self.polygon_zones, self.polygon_annotators):
@@ -961,11 +1046,14 @@ class LiveCameraWorker:
                         track_ids=matched_tids,
                     )
 
-            # Calculate FPS
+            # Calculate display FPS & YOLO inference FPS
             now = time.time()
             instant_fps = 1.0 / (now - last_t) if (now - last_t) > 0 else 30.0
             last_t = now
             self.fps = round(self.fps * fps_smoothing + instant_fps * (1.0 - fps_smoothing), 1)
+            instant_infer_fps = 1.0 / (now - last_infer_t) if (now - last_infer_t) > 0 else 30.0
+            last_infer_t = now
+            self.infer_fps = round(self.infer_fps * fps_smoothing + instant_infer_fps * (1.0 - fps_smoothing), 1)
             self.total_frames += 1
 
             # Encode to JPEG for MJPEG stream & pre-event clip ring buffer
@@ -977,8 +1065,6 @@ class LiveCameraWorker:
                 if (now - self._last_ring_sample_time) >= 0.18:
                     self._clip_ring.append((now, jpeg_bytes))
                     self._last_ring_sample_time = now
-
-            time.sleep(0.01)
 
     def _trigger_rule_alert(
         self,
@@ -1165,6 +1251,10 @@ class LiveCameraWorker:
                 "health_status": self.health_status,
                 "last_frame_age_sec": round(max(0.0, time.time() - self.last_frame_time), 1),
                 "fps": self.fps,
+                "infer_fps": self.infer_fps,
+                "detect_stride": self.detect_stride,
+                "live_imgsz": self.live_imgsz,
+                "runtime_backend": self._model_handle.runtime_backend if self._model_handle else "pytorch",
                 "total_frames": self.total_frames,
                 "active_tracks": self.active_tracks,
                 "unique_tracks": len(self.unique_track_ids),
