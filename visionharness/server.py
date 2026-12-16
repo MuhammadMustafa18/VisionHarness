@@ -1279,3 +1279,9 @@ def delete_model_endpoint(model_id: str):
     }
 
 
+_WEB_OUT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web", "out"))
+if os.path.isdir(_WEB_OUT_DIR):
+    app.mount("/", StaticFiles(directory=_WEB_OUT_DIR, html=True), name="web_ui")
+
+
+

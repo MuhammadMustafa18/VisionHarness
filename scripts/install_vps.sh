@@ -27,6 +27,11 @@ fi
 ./venv/bin/pip install --upgrade pip -q
 ./venv/bin/pip install -r requirements.txt -q
 
+if command -v npm >/dev/null 2>&1 && [ -d "web" ]; then
+  echo "==> Building VisionHarness Web/Phone UI (web/out)..."
+  (cd web && npm ci --silent && npm run build) || echo "Warning: web UI build skipped."
+fi
+
 if [ ! -f ".env" ]; then
   touch .env
 fi
