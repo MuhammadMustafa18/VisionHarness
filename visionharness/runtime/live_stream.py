@@ -324,6 +324,7 @@ class LiveCameraWorker:
         snapshot = None
         # Read a couple frames to let exposure / auto-gain settle
         for _ in range(5):
+            loop_t0 = time.perf_counter()
             ret, frame = cap.read()
             if ret and frame is not None:
                 snapshot = frame
@@ -534,6 +535,7 @@ class LiveCameraWorker:
                 consecutive_failures = 0
                 continue
 
+            loop_t0 = time.perf_counter()
             ret, frame = cap.read()
             if not ret or frame is None:
                 # Loop local video files and non-live YouTube/VOD streams back to start
@@ -598,7 +600,9 @@ class LiveCameraWorker:
                 src_fps = float(cap.get(cv2.CAP_PROP_FPS) or 25.0)
                 if src_fps <= 1.0 or src_fps > 60.0:
                     src_fps = 25.0
-                time.sleep(1.0 / src_fps)
+                remaining = (1.0 / src_fps) - (time.perf_counter() - loop_t0)
+                if remaining > 0.001:
+                    time.sleep(remaining)
 
         cap.release()
 
