@@ -346,6 +346,19 @@ export default function VisionHarnessApp() {
         if (typeof activeStream.runtime_backend === "string" && activeStream.runtime_backend) {
           setLiveRuntimeBackend(activeStream.runtime_backend);
         }
+        if (typeof activeStream.active_tracks === "number") setLiveActiveTracks(activeStream.active_tracks);
+        if (typeof activeStream.unique_tracks === "number") setLiveUniqueTracks(activeStream.unique_tracks);
+        if (typeof activeStream.in_count === "number") setLiveInCount(activeStream.in_count);
+        if (typeof activeStream.out_count === "number") setLiveOutCount(activeStream.out_count);
+        if (typeof activeStream.current_inside === "number") setLiveCurrentInside(activeStream.current_inside);
+        if (typeof activeStream.total_entered === "number") setLiveZoneFootfall(activeStream.total_entered);
+        if (typeof activeStream.zone_dwell_sec === "number") setLiveZoneDwellSec(activeStream.zone_dwell_sec);
+        if (typeof activeStream.zone_absent_sec === "number") setLiveZoneAbsentSec(activeStream.zone_absent_sec);
+        if (typeof activeStream.has_zones === "boolean") setLiveHasZones(activeStream.has_zones);
+        if (typeof activeStream.has_lines === "boolean") setLiveHasLines(activeStream.has_lines);
+        if (typeof activeStream.last_ocr_text === "string") setLiveLastOcrText(activeStream.last_ocr_text);
+        if (Array.isArray(activeStream.alert_rules)) setLiveAlertRules(activeStream.alert_rules);
+        if (Array.isArray(activeStream.dashboard_cards)) setLiveDashboardCards(activeStream.dashboard_cards);
       }
     } catch {}
   };
@@ -773,6 +786,14 @@ export default function VisionHarnessApp() {
   const [newClassInput, setNewClassInput] = useState("");
   const [updatingClasses, setUpdatingClasses] = useState(false);
   const [liveActiveTracks, setLiveActiveTracks] = useState(0);
+  const [liveUniqueTracks, setLiveUniqueTracks] = useState(0);
+  const [liveZoneDwellSec, setLiveZoneDwellSec] = useState(0);
+  const [liveZoneAbsentSec, setLiveZoneAbsentSec] = useState(0);
+  const [liveHasZones, setLiveHasZones] = useState(false);
+  const [liveHasLines, setLiveHasLines] = useState(false);
+  const [liveLastOcrText, setLiveLastOcrText] = useState("");
+  const [liveAlertRules, setLiveAlertRules] = useState<any[]>([]);
+  const [liveDashboardCards, setLiveDashboardCards] = useState<any[]>([]);
   const [liveZoneFootfall, setLiveZoneFootfall] = useState(0);
   const [liveCurrentInside, setLiveCurrentInside] = useState(0);
   const [liveInCount, setLiveInCount] = useState(0);
@@ -1379,6 +1400,14 @@ Capabilities:
             if (typeof t.runtime_backend === "string" && t.runtime_backend) {
               setLiveRuntimeBackend(t.runtime_backend);
             }
+            if (typeof t.unique_tracks === "number") setLiveUniqueTracks(t.unique_tracks);
+            if (typeof t.zone_dwell_sec === "number") setLiveZoneDwellSec(t.zone_dwell_sec);
+            if (typeof t.zone_absent_sec === "number") setLiveZoneAbsentSec(t.zone_absent_sec);
+            if (typeof t.has_zones === "boolean") setLiveHasZones(t.has_zones);
+            if (typeof t.has_lines === "boolean") setLiveHasLines(t.has_lines);
+            if (typeof t.last_ocr_text === "string") setLiveLastOcrText(t.last_ocr_text);
+            if (Array.isArray(t.alert_rules)) setLiveAlertRules(t.alert_rules);
+            if (Array.isArray(t.dashboard_cards)) setLiveDashboardCards(t.dashboard_cards);
             if (t.model || (Array.isArray(t.detector_classes) && t.detector_classes.length > 0)) {
               setWorkspaceState(prev => {
                 const curDet = prev.spec?.detector || {};
@@ -3757,7 +3786,7 @@ Capabilities:
                   </div>
 
                   {/* Live Video Viewport (or Interactive Zone/Line Editor) */}
-                  <div className="flex-1 flex items-center justify-center p-6 bg-zinc-950 overflow-hidden relative">
+                  <div className="flex-1 flex flex-col items-center justify-center p-5 bg-zinc-950 overflow-y-auto relative">
                     {showLiveGeometryEditor ? (
                       <div className="w-full max-w-4xl">
                         <GeometryEditor
@@ -4133,6 +4162,145 @@ Capabilities:
                       </div>
                     </div>
                     )}
+
+                    {/* Dynamic Liquid Glass Telemetry Widget Strip (below stream canvas, never obscures video) */}
+                    {!showLiveGeometryEditor && (() => {
+                      const fmtStopwatch = (sec: number) => {
+                        const clamped = Math.max(0, sec);
+                        const mins = Math.floor(clamped / 60);
+                        const rem = clamped - mins * 60;
+                        const whole = Math.floor(rem);
+                        const tenths = Math.floor((rem - whole) * 10);
+                        return `${String(mins).padStart(2, "0")}:${String(whole).padStart(2, "0")}.${tenths}`;
+                      };
+                      const showLineCard = liveHasLines || liveInCount > 0 || liveOutCount > 0;
+                      const showZoneCard = liveHasZones || liveZoneFootfall > 0 || liveAlertRules.some(r => r?.zone_only || r?.alert_on_absence || (r?.min_duration_sec || 0) > 0);
+                      const showRuleOrOcrCard = liveAlertRules.length > 0 || Boolean(liveLastOcrText);
+                      const targetLabel = liveDetectorClasses.slice(0, 2).join(", ") || "objects";
+                      return (
+                        <div className="w-full max-w-4xl mt-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 shrink-0">
+                          {/* Live Object Counter Card */}
+                          <div className="rounded-xl px-3.5 py-2.5 vh-liquid-glass border border-white/[0.11] flex flex-col justify-between gap-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10.5px] font-medium text-zinc-400 truncate">
+                                Live count · {targetLabel}
+                              </span>
+                              <span className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-medium ${
+                                liveActiveTracks > 0
+                                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                                  : "bg-white/[0.06] text-zinc-400 border border-white/[0.08]"
+                              }`}>
+                                {liveActiveTracks > 0 ? "Active" : "Idle"}
+                              </span>
+                            </div>
+                            <div className="text-2xl font-semibold font-mono tabular-nums text-zinc-100 leading-none">
+                              {liveActiveTracks}
+                            </div>
+                            <div className="text-[11px] text-zinc-400 flex items-center justify-between font-mono tabular-nums">
+                              <span>Unique: {liveUniqueTracks}</span>
+                              <span>{liveFps.toFixed(0)} fps</span>
+                            </div>
+                          </div>
+
+                          {/* Tripwire Line Crossing Card */}
+                          {showLineCard && (
+                            <div className="rounded-xl px-3.5 py-2.5 vh-liquid-glass border border-white/[0.11] flex flex-col justify-between gap-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10.5px] font-medium text-zinc-400">
+                                  Line crossing
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded-full text-[9.5px] font-medium bg-[#0A84FF]/20 text-[#64B5FF] border border-[#0A84FF]/30">
+                                  Tripwire
+                                </span>
+                              </div>
+                              <div className="flex items-baseline gap-3 font-mono tabular-nums leading-none">
+                                <span className="text-2xl font-semibold text-emerald-300">
+                                  {liveInCount}<span className="text-[10px] font-normal text-zinc-400 ml-1">in</span>
+                                </span>
+                                <span className="text-2xl font-semibold text-amber-300">
+                                  {liveOutCount}<span className="text-[10px] font-normal text-zinc-400 ml-1">out</span>
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-zinc-400 font-mono tabular-nums">
+                                Net flow: {liveInCount - liveOutCount >= 0 ? "+" : ""}{liveInCount - liveOutCount}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Zone Dwell / Absence Stopwatch Card */}
+                          {showZoneCard && (
+                            <div className="rounded-xl px-3.5 py-2.5 vh-liquid-glass border border-white/[0.11] flex flex-col justify-between gap-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10.5px] font-medium text-zinc-400">
+                                  {liveCurrentInside > 0 ? "Zone dwell time" : "Zone absence"}
+                                </span>
+                                <span className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-medium ${
+                                  liveCurrentInside > 0
+                                    ? "bg-amber-400/20 text-amber-300 border border-amber-400/30"
+                                    : "bg-white/[0.06] text-zinc-400 border border-white/[0.08]"
+                                }`}>
+                                  {liveCurrentInside > 0 ? "In progress" : "Empty"}
+                                </span>
+                              </div>
+                              <div className="text-2xl font-semibold font-mono tabular-nums text-zinc-100 leading-none">
+                                {fmtStopwatch(liveCurrentInside > 0 ? liveZoneDwellSec : liveZoneAbsentSec)}
+                              </div>
+                              <div className="text-[11px] text-zinc-400 flex items-center justify-between font-mono tabular-nums">
+                                <span>Inside: {liveCurrentInside}</span>
+                                <span>Visits: {liveZoneFootfall}</span>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Active Rules / OCR Card */}
+                          {showRuleOrOcrCard && (
+                            <div className="rounded-xl px-3.5 py-2.5 vh-liquid-glass border border-white/[0.11] flex flex-col justify-between gap-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10.5px] font-medium text-zinc-400">
+                                  {liveLastOcrText ? "Last OCR read" : "Armed rules"}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded-full text-[9.5px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                                  Armed
+                                </span>
+                              </div>
+                              <div className="text-xl font-semibold font-mono tabular-nums text-zinc-100 leading-none truncate">
+                                {liveLastOcrText || `${liveAlertRules.length} active`}
+                              </div>
+                              <div className="text-[11px] text-zinc-400 truncate">
+                                {liveAlertRules[0]?.label || "Real-time rule active"}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Custom Agent-Pinned Cards */}
+                          {liveDashboardCards.map((card: any, idx: number) => (
+                            <div
+                              key={card.id || idx}
+                              className="rounded-xl px-3.5 py-2.5 vh-liquid-glass border border-white/[0.11] flex flex-col justify-between gap-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10.5px] font-medium text-zinc-400 truncate">
+                                  {card.title || "Metric"}
+                                </span>
+                                {card.status && (
+                                  <span className="px-1.5 py-0.5 rounded-full text-[9.5px] font-medium bg-white/[0.08] text-zinc-200 border border-white/[0.12]">
+                                    {card.status}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-2xl font-semibold font-mono tabular-nums text-zinc-100 leading-none truncate">
+                                {card.value ?? "--"}
+                              </div>
+                              {card.subtitle && (
+                                <div className="text-[11px] text-zinc-400 truncate">
+                                  {card.subtitle}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </>
               ) : workspaceState.video_url ? (
