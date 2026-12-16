@@ -969,6 +969,21 @@ def toggle_nvr_recording(session_id: str, enabled: bool = True):
     return {"status": "ok", "session_id": session_id, "nvr_enabled": state}
 
 
+class LivePerfConfigRequest(BaseModel):
+    detect_stride: Optional[int] = None
+    imgsz: Optional[int] = None
+
+
+@app.post("/api/live/{session_id}/perf")
+def update_live_perf_config(session_id: str, req: LivePerfConfigRequest):
+    """Live-tune detection stride (1-8) and inference resolution (imgsz) without reconnecting."""
+    worker = LiveStreamRegistry.get(session_id)
+    if not worker:
+        raise HTTPException(status_code=404, detail="Live stream not found.")
+    perf = worker.set_perf_config(detect_stride=req.detect_stride, imgsz=req.imgsz)
+    return {"status": "ok", "session_id": session_id, **perf}
+
+
 class NotificationConfigRequest(BaseModel):
     telegram_bot_token: Optional[str] = None
     telegram_chat_id: Optional[str] = None
