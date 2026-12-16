@@ -81,6 +81,7 @@ class LiveCameraWorker:
         self.last_jpeg_bytes: Optional[bytes] = None
         self._frame_seq = 0
         self._last_processed_seq = -1
+        self._frame_event = threading.Event()
         self.live_imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "640"))
         
         # Telemetry metrics
@@ -372,6 +373,7 @@ class LiveCameraWorker:
         with self.lock:
             self.last_raw_frame = frame
             self._frame_seq += 1
+            self._frame_event.set()
             self.is_connected = True
             self.last_frame_time = time.time()
             self.health_status = "online"
@@ -558,6 +560,7 @@ class LiveCameraWorker:
             with self.lock:
                 self.last_raw_frame = frame
                 self._frame_seq += 1
+                self._frame_event.set()
                 self.is_connected = True
                 self.last_frame_time = time.time()
                 self.health_status = "online"
@@ -643,7 +646,8 @@ class LiveCameraWorker:
                     self._last_processed_seq = self._frame_seq
 
             if raw is None:
-                time.sleep(0.02)
+                self._frame_event.wait(timeout=0.05)
+                self._frame_event.clear()
                 continue
 
             if self._motion_gate_enabled() and not self._has_motion(raw):

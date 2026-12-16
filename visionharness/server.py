@@ -787,7 +787,9 @@ async def live_mjpeg_feed(session_id: str, request: Request):
                 last_jpeg = jpeg
                 yield (b"--frame\r\n"
                        b"Content-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n")
-            await asyncio.sleep(0.04)
+                await asyncio.sleep(0)
+            else:
+                await asyncio.sleep(0.005)
 
     return StreamingResponse(frame_generator(), media_type="multipart/x-mixed-replace; boundary=frame")
 
