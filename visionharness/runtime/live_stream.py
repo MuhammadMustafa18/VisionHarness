@@ -196,11 +196,15 @@ class LiveCameraWorker:
         unique_tracks_only: bool = False,
         require_overlap_class: Optional[str] = None,
         missing_overlap_class: Optional[str] = None,
+        read_text: bool = False,
         append: bool = False,
         rule_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Arm a real-time object detection alert rule (replace all by default, or append=True for multi-rule)."""
         norm_classes = [str(c).strip().lower() for c in classes if str(c).strip()]
+        auto_ocr = any(
+            kw in cls_n for cls_n in norm_classes for kw in ("plate", "sign", "text", "label", "ocr")
+        )
         lt = line_trigger.strip().lower() if isinstance(line_trigger, str) and line_trigger.strip() else None
         if lt not in ("in", "out", "both"):
             lt = None
@@ -228,6 +232,7 @@ class LiveCameraWorker:
             "unique_tracks_only": bool(unique_tracks_only),
             "require_overlap_class": require_overlap_class.strip().lower() if isinstance(require_overlap_class, str) and require_overlap_class.strip() else None,
             "missing_overlap_class": missing_overlap_class.strip().lower() if isinstance(missing_overlap_class, str) and missing_overlap_class.strip() else None,
+            "read_text": bool(read_text) or auto_ocr,
         }
         with self.lock:
             if not append:
@@ -960,6 +965,7 @@ class LiveCameraWorker:
 
                 matched: List[str] = []
                 matched_tids: List[int] = []
+                matched_boxes: List[Any] = []
                 unique_only = bool(rule.get("unique_tracks_only", False))
                 req_ov = rule.get("require_overlap_class")
                 miss_ov = rule.get("missing_overlap_class")
@@ -996,6 +1002,7 @@ class LiveCameraWorker:
                             if unique_only and tid_int is not None and tid_int in st["track_alerted"]:
                                 continue
                             matched.append(cname)
+                            matched_boxes.append(xyxys[idx_d])
                             if tid_int is not None:
                                 matched_tids.append(tid_int)
 
@@ -1056,8 +1063,18 @@ class LiveCameraWorker:
                         if len(st["track_alerted"]) > 5000:
                             st["track_alerted"].clear()
                     alert_classes = rule["classes"] if absence_mode else sorted(set(matched))
+                    effective_rule = rule
+                    if rule.get("read_text") and matched_boxes and not absence_mode:
+                        try:
+                            from visionharness.runtime.ocr_reader import read_crop_text
+                            ocr_txt, ocr_conf = read_crop_text(raw, matched_boxes[0])
+                            if ocr_txt:
+                                effective_rule = dict(rule)
+                                effective_rule["label"] = f"{rule.get('label', 'OCR')} — [{ocr_txt}]"
+                        except Exception as exc:
+                            print(f"[LiveCameraWorker] OCR crop read warning: {exc}")
                     self._trigger_rule_alert(
-                        rule,
+                        effective_rule,
                         st,
                         alert_classes,
                         len(matched),
