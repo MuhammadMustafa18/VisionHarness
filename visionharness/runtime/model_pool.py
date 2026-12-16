@@ -6,6 +6,7 @@ a multi-camera CCTV wall. Each shared model entry carries its own inference
 lock so Ultralytics tracker/predict calls stay thread-safe.
 """
 
+import importlib.util
 import os
 import threading
 from typing import Dict, List, Optional, Tuple
@@ -15,10 +16,17 @@ from ultralytics import YOLO
 class SharedModelHandle:
     """Wrapper pairing a shared YOLO instance with a dedicated inference lock."""
 
-    def __init__(self, key: str, model_name: str, model: YOLO) -> None:
+    def __init__(
+        self,
+        key: str,
+        model_name: str,
+        model: YOLO,
+        runtime_backend: str = "pytorch",
+    ) -> None:
         self.key = key
         self.model_name = model_name
         self.model = model
+        self.runtime_backend = runtime_backend
         self.infer_lock = threading.Lock()
 
 
@@ -35,6 +43,62 @@ class ModelPool:
             cls_sig = ",".join(sorted(str(c).strip().lower() for c in classes if str(c).strip()))
             return f"{norm}::world::{cls_sig}"
         return norm
+
+    @classmethod
+    def _resolve_accelerated_model(cls, resolved: str) -> Tuple[str, str]:
+        """Auto-select and cache OpenVINO or ONNX Runtime exports on CPU when installed."""
+        lower = resolved.lower()
+        if lower.endswith("_openvino_model") or os.path.isdir(resolved):
+            return resolved, "openvino"
+        if lower.endswith(".onnx"):
+            return resolved, "onnx"
+        if not lower.endswith(".pt") or "world" in lower:
+            return resolved, "pytorch"
+
+        pref = os.getenv("VISIONHARNESS_INFERENCE_BACKEND", "auto").strip().lower()
+        if pref in ("pytorch", "pt", "torch"):
+            return resolved, "pytorch"
+
+        try:
+            import torch
+            if torch.cuda.is_available() and pref == "auto":
+                return resolved, "pytorch-cuda"
+            if hasattr(torch.backends, "mps") and torch.backends.mps.is_available() and pref == "auto":
+                return resolved, "pytorch-mps"
+        except Exception:
+            pass
+
+        imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "640"))
+        stem = resolved[:-3]
+
+        if pref in ("auto", "openvino") and importlib.util.find_spec("openvino") is not None:
+            ov_dir = f"{stem}_openvino_model"
+            if os.path.isdir(ov_dir):
+                return ov_dir, "openvino"
+            try:
+                print(f"[ModelPool] Exporting {os.path.basename(resolved)} to OpenVINO (imgsz={imgsz})...")
+                exported = YOLO(resolved).export(format="openvino", imgsz=imgsz)
+                if exported and os.path.exists(str(exported)):
+                    return str(exported), "openvino"
+            except Exception as exc:
+                print(f"[ModelPool] OpenVINO export failed for {resolved}, falling back to PyTorch: {exc}")
+
+        if pref in ("auto", "onnx") and (
+            importlib.util.find_spec("onnxruntime") is not None
+            or importlib.util.find_spec("onnxruntime_gpu") is not None
+        ):
+            onnx_path = f"{stem}.onnx"
+            if os.path.isfile(onnx_path):
+                return onnx_path, "onnx"
+            try:
+                print(f"[ModelPool] Exporting {os.path.basename(resolved)} to ONNX (imgsz={imgsz})...")
+                exported = YOLO(resolved).export(format="onnx", imgsz=imgsz)
+                if exported and os.path.exists(str(exported)):
+                    return str(exported), "onnx"
+            except Exception as exc:
+                print(f"[ModelPool] ONNX export failed for {resolved}, falling back to PyTorch: {exc}")
+
+        return resolved, "pytorch"
 
     @classmethod
     def acquire(
@@ -59,14 +123,20 @@ class ModelPool:
                 return existing
 
         # Load outside the global pool lock so other cameras aren't blocked during disk/GPU load
-        model = YOLO(resolved)
+        load_target, runtime_backend = cls._resolve_accelerated_model(resolved)
+        model = YOLO(load_target)
         if "world" in resolved.lower() and classes:
             try:
                 model.set_classes(list(classes))
             except Exception as exc:
                 print(f"[ModelPool] YOLO-World set_classes warning for {resolved}: {exc}")
 
-        handle = SharedModelHandle(key=key, model_name=resolved, model=model)
+        handle = SharedModelHandle(
+            key=key,
+            model_name=resolved,
+            model=model,
+            runtime_backend=runtime_backend,
+        )
         with cls._lock:
             existing = cls._models.get(key)
             if existing is not None:
@@ -79,6 +149,7 @@ class ModelPool:
         with cls._lock:
             return {
                 "loaded_models": [h.model_name for h in cls._models.values()],
+                "runtimes": {os.path.basename(h.model_name): h.runtime_backend for h in cls._models.values()},
                 "count": len(cls._models),
             }
 
