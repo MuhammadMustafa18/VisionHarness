@@ -129,6 +129,13 @@ class LiveCameraWorker:
         self.trace_annotator = None
         self.zone_visitor_frames = {}
         self.last_wa_alert_time = 0.0
+        self._zone_occupied_since: Optional[float] = None
+        self._zone_empty_since: Optional[float] = None
+        self.zone_dwell_sec: float = 0.0
+        self.zone_absent_sec: float = 0.0
+        self.last_ocr_text: str = ""
+        self.last_ocr_ts: float = 0.0
+        self.dashboard_cards: List[Dict[str, Any]] = []
 
         # Pre-event JPEG ring buffer (~7s at ~5-6 fps = 40 frames) for 15s alert MP4 clips
         self._clip_ring: deque = deque(maxlen=40)
@@ -670,6 +677,13 @@ class LiveCameraWorker:
             "runtime_backend": self._model_handle.runtime_backend if self._model_handle else "pytorch",
         }
 
+    def set_dashboard_cards(self, cards: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Pin custom dashboard widget cards below the live stream canvas."""
+        cleaned = [dict(c) for c in (cards or []) if isinstance(c, dict)]
+        with self.lock:
+            self.dashboard_cards = cleaned
+        return cleaned
+
     def _motion_gate_enabled(self) -> bool:
         meta = getattr(self.spec, "metadata", None) or {}
         if "motion_gate" in meta:
@@ -875,6 +889,20 @@ class LiveCameraWorker:
             self.current_inside = cur_inside_count
             self.active_tracks = len(active_tids) if active_tids else len(detections)
 
+            now_dwell = time.time()
+            if cur_inside_count > 0:
+                if self._zone_occupied_since is None:
+                    self._zone_occupied_since = now_dwell
+                self._zone_empty_since = None
+                self.zone_dwell_sec = round(now_dwell - self._zone_occupied_since, 1)
+                self.zone_absent_sec = 0.0
+            else:
+                if self._zone_empty_since is None:
+                    self._zone_empty_since = now_dwell
+                self._zone_occupied_since = None
+                self.zone_dwell_sec = 0.0
+                self.zone_absent_sec = round(now_dwell - self._zone_empty_since, 1)
+
             # WhatsApp Alert Trigger Hook (Throttle: at most 1 alert every 45 seconds)
             if cur_inside_count > 0 and (time.time() - self.last_wa_alert_time) > 45:
                 self.last_wa_alert_time = time.time()
@@ -1069,6 +1097,8 @@ class LiveCameraWorker:
                             from visionharness.runtime.ocr_reader import read_crop_text
                             ocr_txt, ocr_conf = read_crop_text(raw, matched_boxes[0])
                             if ocr_txt:
+                                self.last_ocr_text = ocr_txt
+                                self.last_ocr_ts = now_ts
                                 effective_rule = dict(rule)
                                 effective_rule["label"] = f"{rule.get('label', 'OCR')} — [{ocr_txt}]"
                         except Exception as exc:
@@ -1285,6 +1315,12 @@ class LiveCameraWorker:
                 "detector_classes": list(self.spec.detector.classes or []) if self.spec and self.spec.detector else [],
                 "detector_confidence": float(self.spec.detector.confidence) if self.spec and self.spec.detector else 0.25,
                 "zone_names": list(self.polygon_zone_names),
+                "has_zones": len(self.polygon_zones) > 0,
+                "has_lines": len(self.line_zones) > 0,
+                "zone_dwell_sec": self.zone_dwell_sec,
+                "zone_absent_sec": self.zone_absent_sec,
+                "last_ocr_text": self.last_ocr_text,
+                "dashboard_cards": list(self.dashboard_cards),
                 "rules_count": len(self.alert_rules),
                 "alert_rules": list(self.alert_rules),
                 "total_entered": self.total_entered,
