@@ -81,7 +81,9 @@ class LiveCameraWorker:
         self.last_jpeg_bytes: Optional[bytes] = None
         self._frame_seq = 0
         self._last_processed_seq = -1
+        self._last_displayed_seq = -1
         self._frame_event = threading.Event()
+        self._display_event = threading.Event()
         self.live_imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "640"))
         self.detect_stride = max(1, int(os.getenv("VISIONHARNESS_DETECT_STRIDE", "1")))
         self._stride_counter = 0
@@ -104,6 +106,7 @@ class LiveCameraWorker:
         self.lock = threading.Lock()
         self.grabber_thread: Optional[threading.Thread] = None
         self.inference_thread: Optional[threading.Thread] = None
+        self.display_thread: Optional[threading.Thread] = None
 
         # Tracking state
         self.model: Optional[YOLO] = None
@@ -365,7 +368,9 @@ class LiveCameraWorker:
             self.grabber_thread = threading.Thread(target=self._frame_grabber_loop, daemon=True)
             self.grabber_thread.start()
 
-        # Start inference processing thread
+        # Start decoupled 30fps display/MJPEG thread & async YOLO inference thread
+        self.display_thread = threading.Thread(target=self._display_loop, daemon=True)
+        self.display_thread.start()
         self.inference_thread = threading.Thread(target=self._inference_loop, daemon=True)
         self.inference_thread.start()
 
@@ -379,6 +384,7 @@ class LiveCameraWorker:
             self.last_raw_frame = frame
             self._frame_seq += 1
             self._frame_event.set()
+            self._display_event.set()
             self.is_connected = True
             self.last_frame_time = time.time()
             self.health_status = "online"
@@ -566,6 +572,7 @@ class LiveCameraWorker:
                 self.last_raw_frame = frame
                 self._frame_seq += 1
                 self._frame_event.set()
+                self._display_event.set()
                 self.is_connected = True
                 self.last_frame_time = time.time()
                 self.health_status = "online"
@@ -663,12 +670,80 @@ class LiveCameraWorker:
             return True
         return (now - self._last_motion_ts) <= 3.0
 
-    def _inference_loop(self):
-        """Runs YOLO detection + ByteTrack on the latest available frame."""
+    def _render_overlays(
+        self,
+        raw: np.ndarray,
+        detections: Optional[sv.Detections],
+        labels: List[str],
+        cur_inside_count: int,
+    ) -> np.ndarray:
+        """Draw bounding boxes, labels, trails, polygons, and tripwire lines onto a frame."""
+        annotated = raw.copy()
+        out_cfg = getattr(self.spec, "output", None)
+        draw_trails = getattr(out_cfg, "draw_trails", True)
+        draw_boxes = getattr(out_cfg, "draw_bounding_boxes", True)
+        draw_ids = getattr(out_cfg, "draw_tracking_ids", True)
+
+        if detections is not None and len(detections) > 0:
+            if draw_trails and self.trace_annotator and detections.tracker_id is not None:
+                annotated = self.trace_annotator.annotate(scene=annotated, detections=detections)
+            if draw_boxes and self.box_annotator:
+                annotated = self.box_annotator.annotate(scene=annotated, detections=detections)
+            if draw_ids and self.label_annotator and labels and len(labels) == len(detections):
+                annotated = self.label_annotator.annotate(
+                    scene=annotated, detections=detections, labels=labels
+                )
+
+        for pz, (pza_clear, pza_breach) in zip(self.polygon_zones, self.polygon_annotators):
+            pza = pza_breach if cur_inside_count > 0 else pza_clear
+            annotated = pza.annotate(scene=annotated)
+        for lz, lza in zip(self.line_zones, self.line_annotators):
+            annotated = lza.annotate(frame=annotated, line_counter=lz)
+        return annotated
+
+    def _display_loop(self):
+        """Decoupled 25-30fps display/MJPEG thread that never blocks on YOLO inference."""
         last_t = time.time()
-        last_infer_t = last_t
+        fps_smoothing = 0.85
+
+        while self.is_running:
+            raw = None
+            cached_det = None
+            cached_labels: List[str] = []
+            cur_inside = 0
+            with self.lock:
+                if self.last_raw_frame is not None and self._frame_seq != self._last_displayed_seq:
+                    raw = self.last_raw_frame.copy()
+                    self._last_displayed_seq = self._frame_seq
+                    cached_det = self._last_detections
+                    cached_labels = list(self._last_labels)
+                    cur_inside = self.current_inside
+
+            if raw is None:
+                self._display_event.wait(timeout=0.05)
+                self._display_event.clear()
+                continue
+
+            annotated = self._render_overlays(raw, cached_det, cached_labels, cur_inside)
+            now = time.time()
+            instant_fps = 1.0 / (now - last_t) if (now - last_t) > 0 else 30.0
+            last_t = now
+            self.fps = round(self.fps * fps_smoothing + instant_fps * (1.0 - fps_smoothing), 1)
+            self.total_frames += 1
+
+            _, jpeg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 68])
+            jpeg_bytes = jpeg.tobytes()
+            with self.lock:
+                self.last_annotated_frame = annotated
+                self.last_jpeg_bytes = jpeg_bytes
+                if (now - self._last_ring_sample_time) >= 0.18:
+                    self._clip_ring.append((now, jpeg_bytes))
+                    self._last_ring_sample_time = now
+
+    def _inference_loop(self):
+        """Runs YOLO detection + ByteTrack asynchronously on the latest available frame."""
+        last_infer_t = time.time()
         fps_smoothing = 0.9
-        last_idle_jpeg_ts = 0.0
 
         while self.is_running:
             raw = None
@@ -684,64 +759,12 @@ class LiveCameraWorker:
 
             if self._motion_gate_enabled() and not self._has_motion(raw):
                 self.motion_skipped_frames += 1
-                now_idle = time.time()
-                if (now_idle - last_idle_jpeg_ts) >= 0.5:
-                    _, jpeg = cv2.imencode(".jpg", raw, [cv2.IMWRITE_JPEG_QUALITY, 65])
-                    with self.lock:
-                        self.last_annotated_frame = raw
-                        self.last_jpeg_bytes = jpeg.tobytes()
-                    last_idle_jpeg_ts = now_idle
                 time.sleep(0.05)
                 continue
 
             self._stride_counter += 1
             stride = max(1, int(self.detect_stride))
-            run_detect = (
-                stride <= 1
-                or self._last_detections is None
-                or (self._stride_counter % stride) == 1
-            )
-
-            if not run_detect:
-                # Decoupled display frame: reuse cached detections on fresh frame for smooth 30fps UX
-                annotated = raw.copy()
-                cached_det = self._last_detections
-                cached_labels = self._last_labels
-                out_cfg = getattr(self.spec, "output", None)
-                draw_trails = getattr(out_cfg, "draw_trails", True)
-                draw_boxes = getattr(out_cfg, "draw_bounding_boxes", True)
-                draw_ids = getattr(out_cfg, "draw_tracking_ids", True)
-
-                if cached_det is not None and len(cached_det) > 0:
-                    if draw_trails and self.trace_annotator and cached_det.tracker_id is not None:
-                        annotated = self.trace_annotator.annotate(scene=annotated, detections=cached_det)
-                    if draw_boxes and self.box_annotator:
-                        annotated = self.box_annotator.annotate(scene=annotated, detections=cached_det)
-                    if draw_ids and self.label_annotator and cached_labels:
-                        annotated = self.label_annotator.annotate(
-                            scene=annotated, detections=cached_det, labels=cached_labels
-                        )
-
-                for pz, (pza_clear, pza_breach) in zip(self.polygon_zones, self.polygon_annotators):
-                    pza = pza_breach if self.current_inside > 0 else pza_clear
-                    annotated = pza.annotate(scene=annotated)
-                for lz, lza in zip(self.line_zones, self.line_annotators):
-                    annotated = lza.annotate(frame=annotated, line_counter=lz)
-
-                now = time.time()
-                instant_fps = 1.0 / (now - last_t) if (now - last_t) > 0 else 30.0
-                last_t = now
-                self.fps = round(self.fps * fps_smoothing + instant_fps * (1.0 - fps_smoothing), 1)
-                self.total_frames += 1
-
-                _, jpeg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 68])
-                jpeg_bytes = jpeg.tobytes()
-                with self.lock:
-                    self.last_annotated_frame = annotated
-                    self.last_jpeg_bytes = jpeg_bytes
-                    if (now - self._last_ring_sample_time) >= 0.18:
-                        self._clip_ring.append((now, jpeg_bytes))
-                        self._last_ring_sample_time = now
+            if stride > 1 and self._last_detections is not None and (self._stride_counter % stride) != 1:
                 continue
 
             # Class mapping
@@ -851,19 +874,9 @@ class LiveCameraWorker:
             self.in_count = total_in
             self.out_count = total_out
 
-            # Annotate Frame (respect WorkflowOutputConfig overlay toggles)
-            annotated = raw.copy()
-            out_cfg = getattr(self.spec, "output", None)
-            draw_trails = getattr(out_cfg, "draw_trails", True)
-            draw_boxes = getattr(out_cfg, "draw_bounding_boxes", True)
-            draw_ids = getattr(out_cfg, "draw_tracking_ids", True)
-
-            if draw_trails and self.trace_annotator and detections.tracker_id is not None:
-                annotated = self.trace_annotator.annotate(scene=annotated, detections=detections)
-            if draw_boxes and self.box_annotator:
-                annotated = self.box_annotator.annotate(scene=annotated, detections=detections)
+            # Build labels & publish cached detections for the decoupled 30fps display loop
             labels = []
-            if draw_ids and self.label_annotator and len(detections) > 0:
+            if len(detections) > 0:
                 for idx_l in range(len(detections)):
                     cls_name = primary_cls
                     if detections.class_id is not None and idx_l < len(detections.class_id) and self.model:
@@ -872,19 +885,13 @@ class LiveCameraWorker:
                         labels.append(f"{cls_name} #{int(detections.tracker_id[idx_l])}")
                     else:
                         labels.append(cls_name)
-                annotated = self.label_annotator.annotate(scene=annotated, detections=detections, labels=labels)
 
-            self._last_detections = detections
-            self._last_labels = labels
+            with self.lock:
+                self._last_detections = detections
+                self._last_labels = labels
 
-            # Polygon / Line overlays (red polygon on breach, emerald when clear)
-            for pz, (pza_clear, pza_breach) in zip(self.polygon_zones, self.polygon_annotators):
-                pza = pza_breach if cur_inside_count > 0 else pza_clear
-                annotated = pza.annotate(scene=annotated)
-            for lz, lza in zip(self.line_zones, self.line_annotators):
-                annotated = lza.annotate(frame=annotated, line_counter=lz)
-
-            # (Top-left telemetry HUD card removed — UI renders clean Liquid Glass status & overlays)
+            # Render annotated frame only when alert rules are active (for alert snapshots)
+            annotated = self._render_overlays(raw, detections, labels, cur_inside_count) if self.alert_rules else raw
 
             # Multi-rule real-time evaluation (per-zone binding, per-track dwell time, VLM verify, MP4 clip)
             with self.lock:
@@ -1041,25 +1048,11 @@ class LiveCameraWorker:
                         track_ids=matched_tids,
                     )
 
-            # Calculate display FPS & YOLO inference FPS
+            # Update async YOLO inference FPS (display FPS is tracked in _display_loop)
             now = time.time()
-            instant_fps = 1.0 / (now - last_t) if (now - last_t) > 0 else 30.0
-            last_t = now
-            self.fps = round(self.fps * fps_smoothing + instant_fps * (1.0 - fps_smoothing), 1)
             instant_infer_fps = 1.0 / (now - last_infer_t) if (now - last_infer_t) > 0 else 30.0
             last_infer_t = now
             self.infer_fps = round(self.infer_fps * fps_smoothing + instant_infer_fps * (1.0 - fps_smoothing), 1)
-            self.total_frames += 1
-
-            # Encode to JPEG for MJPEG stream & pre-event clip ring buffer
-            _, jpeg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 68])
-            jpeg_bytes = jpeg.tobytes()
-            with self.lock:
-                self.last_annotated_frame = annotated
-                self.last_jpeg_bytes = jpeg_bytes
-                if (now - self._last_ring_sample_time) >= 0.18:
-                    self._clip_ring.append((now, jpeg_bytes))
-                    self._last_ring_sample_time = now
 
     def _trigger_rule_alert(
         self,
