@@ -134,6 +134,23 @@ def get_system_profile(cache_dir: Optional[str] = None) -> Dict[str, Any]:
         else:
             typical_fps = 12.0
 
+    # Auto-select Lite / Standard / Full hardware profile for zero-config business deployments
+    if device in ("cuda", "mps"):
+        profile_tier = "full"
+        recommended_imgsz = 640
+        recommended_stride = 1
+        recommend_motion_gate = False
+    elif (ram_total_gb is not None and ram_total_gb <= 6.0) or (cpu_cores is not None and cpu_cores <= 4):
+        profile_tier = "lite"
+        recommended_imgsz = 320
+        recommended_stride = 2
+        recommend_motion_gate = True
+    else:
+        profile_tier = "standard"
+        recommended_imgsz = 480
+        recommended_stride = 2 if not openvino_available else 1
+        recommend_motion_gate = True
+
     return {
         "device": device,
         "device_name": device_name,
@@ -151,6 +168,10 @@ def get_system_profile(cache_dir: Optional[str] = None) -> Dict[str, Any]:
         "openvino_available": openvino_available,
         "tensorrt_available": tensorrt_available,
         "recommended_runtime": recommended_runtime,
+        "profile_tier": profile_tier,
+        "recommended_imgsz": recommended_imgsz,
+        "recommended_stride": recommended_stride,
+        "recommend_motion_gate": recommend_motion_gate,
         "recommended_max_model_mb": recommended_max_mb,
         "recommended_tiers": recommended_tiers,
     }
