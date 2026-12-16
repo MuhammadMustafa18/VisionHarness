@@ -915,6 +915,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <>
                       <div className="grid grid-cols-1 sm:grid-cols-[1fr_260px] gap-3 items-center pt-4 border-t border-white/[0.06]">
                         <div>
+                          <div className="text-xs font-medium text-zinc-200">Quick Pair Link</div>
+                          <div className="text-[11px] text-zinc-500 mt-0.5">
+                            Paste output from <code className="text-zinc-300">python -m visionharness.pair</code>
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          value=""
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            try {
+                              const parsed = new URL(raw.replace(/^visionharness:\/\//, "http://"));
+                              const u = parsed.searchParams.get("url");
+                              const t = parsed.searchParams.get("token");
+                              if (u) setServerUrlInput(u);
+                              if (t) setServerTokenInput(t);
+                            } catch {
+                              // ignore invalid paste
+                            }
+                          }}
+                          placeholder="visionharness://pair?url=..."
+                          className="h-8 px-2.5 rounded-lg bg-[#09090b] border border-white/[0.09] focus:border-white/[0.24] text-xs font-mono text-zinc-200 outline-none"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-[1fr_260px] gap-3 items-center pt-4 border-t border-white/[0.06]">
+                        <div>
                           <div className="text-xs font-medium text-zinc-200">Server URL</div>
                           <div className="text-[11px] text-zinc-500 mt-0.5">
                             Tailscale IP (http://100.x.y.z:8000) or HTTPS Cloudflare Tunnel
