@@ -753,6 +753,10 @@ export default function VisionHarnessApp() {
   const [liveDetectorConfidence, setLiveDetectorConfidence] = useState<number>(0.25);
   const [showLiveOverlays, setShowLiveOverlays] = useState<boolean>(true);
   const [liveNvrEnabled, setLiveNvrEnabled] = useState<boolean>(false);
+  const [liveInferFps, setLiveInferFps] = useState<number>(0.0);
+  const [liveDetectStride, setLiveDetectStride] = useState<number>(1);
+  const [liveImgsz, setLiveImgsz] = useState<number>(640);
+  const [liveRuntimeBackend, setLiveRuntimeBackend] = useState<string>("pytorch");
   const isDraggingConfidenceRef = useRef(false);
   const [showClassDropdown, setShowClassDropdown] = useState(false);
   const [newClassInput, setNewClassInput] = useState("");
@@ -1351,6 +1355,18 @@ Capabilities:
             }
             if (typeof t.nvr_enabled === "boolean") {
               setLiveNvrEnabled(t.nvr_enabled);
+            }
+            if (typeof t.infer_fps === "number") {
+              setLiveInferFps(t.infer_fps);
+            }
+            if (typeof t.detect_stride === "number") {
+              setLiveDetectStride(t.detect_stride);
+            }
+            if (typeof t.live_imgsz === "number") {
+              setLiveImgsz(t.live_imgsz);
+            }
+            if (typeof t.runtime_backend === "string" && t.runtime_backend) {
+              setLiveRuntimeBackend(t.runtime_backend);
             }
             if (t.model || (Array.isArray(t.detector_classes) && t.detector_classes.length > 0)) {
               setWorkspaceState(prev => {
@@ -3973,6 +3989,87 @@ Capabilities:
                                 }}
                                 className="w-full accent-[#0A84FF] cursor-pointer h-1.5"
                               />
+                            </div>
+
+                            <div className="pt-2 border-t border-white/[0.08] space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-medium text-zinc-400">
+                                  Runtime
+                                </span>
+                                <span className="text-[10.5px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-white/[0.08] border border-white/[0.12] text-zinc-200">
+                                  {liveRuntimeBackend} · {liveFps.toFixed(0)} fps{liveDetectStride > 1 ? ` (${liveInferFps.toFixed(0)} det)` : ""}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-medium text-zinc-400">
+                                  Detect stride
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  {[1, 2, 3].map(s => (
+                                    <button
+                                      key={s}
+                                      type="button"
+                                      onClick={async () => {
+                                        if (!activeSessionId) return;
+                                        setLiveDetectStride(s);
+                                        try {
+                                          await apiFetch(`/api/live/${activeSessionId}/perf`, {
+                                            method: "POST",
+                                            headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({ detect_stride: s }),
+                                          });
+                                        } catch {
+                                          // ignore transient error
+                                        }
+                                      }}
+                                      className={`px-2 py-0.5 rounded-md text-[11px] font-mono transition-colors ${
+                                        liveDetectStride === s
+                                          ? "bg-[#0A84FF] text-white"
+                                          : "bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300"
+                                      }`}
+                                      title={s === 1 ? "Run YOLO every frame" : `Run YOLO every ${s} frames (smooth video)`}
+                                    >
+                                      {s}x
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-medium text-zinc-400">
+                                  Input size
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  {[320, 480, 640].map(sz => (
+                                    <button
+                                      key={sz}
+                                      type="button"
+                                      onClick={async () => {
+                                        if (!activeSessionId) return;
+                                        setLiveImgsz(sz);
+                                        try {
+                                          await apiFetch(`/api/live/${activeSessionId}/perf`, {
+                                            method: "POST",
+                                            headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({ imgsz: sz }),
+                                          });
+                                        } catch {
+                                          // ignore transient error
+                                        }
+                                      }}
+                                      className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-mono transition-colors ${
+                                        liveImgsz === sz
+                                          ? "bg-[#0A84FF] text-white"
+                                          : "bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300"
+                                      }`}
+                                      title={`Set YOLO imgsz to ${sz}x${sz}`}
+                                    >
+                                      {sz}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
                             </div>
                           </div>
                         )}
