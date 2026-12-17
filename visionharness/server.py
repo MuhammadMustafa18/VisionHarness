@@ -1057,6 +1057,37 @@ def remove_reference(ref_id: str):
     return {"status": "deleted", "ref_id": ref_id}
 
 
+class RoboflowConfigRequest(BaseModel):
+    api_key: str = ""
+
+
+@app.get("/api/roboflow/config")
+def get_roboflow_config():
+    """Return masked Roboflow Private API Key status."""
+    from visionharness.runtime.roboflow_hub import get_roboflow_api_key
+
+    key = get_roboflow_api_key()
+    masked = f"{key[:4]}...{key[-4:]}" if len(key) > 8 else ("configured" if key else "")
+    return {"configured": bool(key), "masked_key": masked}
+
+
+@app.post("/api/roboflow/config")
+def save_roboflow_config(req: RoboflowConfigRequest):
+    """Save ROBOFLOW_API_KEY to .env and process environment."""
+    from visionharness.runtime.roboflow_hub import set_roboflow_api_key
+
+    saved = set_roboflow_api_key(req.api_key)
+    return {"status": "ok", "configured": bool(saved)}
+
+
+@app.get("/api/roboflow/search")
+def search_roboflow_endpoint(q: str, limit: int = 8):
+    """Search Roboflow Universe projects."""
+    from visionharness.runtime.roboflow_hub import search_roboflow_models
+
+    return {"results": search_roboflow_models(q, limit=limit)}
+
+
 class NotificationConfigRequest(BaseModel):
     telegram_bot_token: Optional[str] = None
     telegram_chat_id: Optional[str] = None
