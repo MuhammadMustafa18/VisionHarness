@@ -790,8 +790,8 @@ class LiveCameraWorker:
             if synced is not None:
                 annotated = synced
             elif raw is not None:
-                # Drop stale cached boxes if inference lagged > 250ms behind live video
-                if det_ts > 0 and (time.time() - det_ts) > 0.5:
+                # Only drop cached boxes if inference stalled > 2.5s (prevents mid-stride blinking)
+                if det_ts > 0 and (time.time() - det_ts) > 2.5:
                     cached_det = None
                 annotated = self._render_overlays(raw, cached_det, cached_labels, cur_inside)
             else:
