@@ -1019,6 +1019,44 @@ async def ocr_read_image(file: UploadFile = File(...), min_conf: float = 0.45):
     return {"status": "ok", **res}
 
 
+@app.post("/api/references/upload")
+async def upload_reference_image(
+    file: UploadFile = File(...),
+    name: str = Form("Target"),
+    mode: str = Form("appearance"),
+    classes: str = Form("person"),
+):
+    """Upload a reference photo (face or appearance) for 'Find This' live matching."""
+    from visionharness.runtime.reference_matcher import save_reference
+
+    raw = await file.read()
+    cls_list = [c.strip().lower() for c in classes.split(",") if c.strip()]
+    try:
+        meta = save_reference(name=name, image_bytes=raw, mode=mode, classes=cls_list)
+        return {"status": "ok", "reference": meta}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/references")
+def get_references():
+    """List saved visual reference photos."""
+    from visionharness.runtime.reference_matcher import list_references
+
+    return {"references": list_references()}
+
+
+@app.delete("/api/references/{ref_id}")
+def remove_reference(ref_id: str):
+    """Delete a saved visual reference photo."""
+    from visionharness.runtime.reference_matcher import delete_reference
+
+    ok = delete_reference(ref_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Reference '{ref_id}' not found.")
+    return {"status": "deleted", "ref_id": ref_id}
+
+
 class NotificationConfigRequest(BaseModel):
     telegram_bot_token: Optional[str] = None
     telegram_chat_id: Optional[str] = None
