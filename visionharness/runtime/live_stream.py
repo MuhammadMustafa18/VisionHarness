@@ -322,11 +322,18 @@ class LiveCameraWorker:
             fmt = "bestvideo[ext=mp4][height<=720]/bestvideo[height<=720]/best[ext=mp4][height<=720]/best[height<=720]/best"
             try:
                 import yt_dlp
+                ydl_base: Dict[str, Any] = {
+                    "quiet": True,
+                    "no_warnings": True,
+                    "noplaylist": True,
+                    "js_runtimes": {"node": {}},
+                    "remote_components": ["ejs:github"],
+                }
                 try:
-                    with yt_dlp.YoutubeDL({"format": fmt, "quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
+                    with yt_dlp.YoutubeDL({**ydl_base, "format": fmt}) as ydl:
                         info = ydl.extract_info(raw_url, download=False)
                 except Exception:
-                    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
+                    with yt_dlp.YoutubeDL(ydl_base) as ydl:
                         info = ydl.extract_info(raw_url, download=False)
                 direct = info.get("url")
                 if not direct and info.get("requested_formats"):
