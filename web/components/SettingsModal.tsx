@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   X,
   Search,
@@ -16,7 +16,7 @@ import {
   Moon,
   Palette,
 } from "lucide-react";
-import { DEFAULT_API_BASE, getServerConfig } from "@/lib/api";
+import { DEFAULT_API_BASE, apiFetch, getServerConfig } from "@/lib/api";
 
 export interface SettingsModalProps {
   open: boolean;
@@ -116,6 +116,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [selectedProvider, setSelectedProvider] = useState<"antigravity" | "codex" | "claude" | "pi" | "native">(activeProvider);
   const [searchQuery, setSearchQuery] = useState("");
   const [checking, setChecking] = useState(false);
+  const [rfKeyInput, setRfKeyInput] = useState("");
+  const [rfConfigured, setRfConfigured] = useState(false);
+  const [rfMaskedKey, setRfMaskedKey] = useState("");
+  const [rfSaving, setRfSaving] = useState(false);
+  const [rfFeedback, setRfFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    apiFetch("/api/roboflow/config", { cache: "no-store" })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (d) {
+          setRfConfigured(Boolean(d.configured));
+          setRfMaskedKey(d.masked_key || "");
+        }
+      })
+      .catch(() => {});
+  }, [open]);
 
   const navGroups = useMemo(
     () => [
@@ -861,6 +879,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </button>
                     </div>
                   </div>
+                </div>
+
+                {/* Roboflow Universe API Key Card */}
+                <div className="rounded-xl border border-white/[0.08] bg-[#0d0d10] p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-medium text-zinc-200 flex items-center gap-2">
+                        <span>Roboflow Universe (Custom Vision Models)</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium ${
+                            rfConfigured
+                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                              : "bg-white/[0.06] text-zinc-400 border border-white/[0.08]"
+                          }`}
+                        >
+                          {rfConfigured ? `Configured (${rfMaskedKey})` : "Not set"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                        Paste your Roboflow <span className="text-zinc-300">Private API Key</span> to let the agent download community models from Roboflow Universe.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="password"
+                      value={rfKeyInput}
+                      onChange={e => setRfKeyInput(e.target.value)}
+                      placeholder={rfConfigured ? "Paste new key to replace..." : "rf_... (Private API Key)"}
+                      className="flex-1 h-8 px-2.5 rounded-lg bg-[#09090b] border border-white/[0.09] focus:border-white/[0.24] text-xs font-mono text-zinc-200 outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={rfSaving || !rfKeyInput.trim()}
+                      onClick={async () => {
+                        setRfSaving(true);
+                        setRfFeedback(null);
+                        try {
+                          const res = await apiFetch("/api/roboflow/config", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ api_key: rfKeyInput.trim() }),
+                          });
+                          if (res.ok) {
+                            const d = await res.json();
+                            setRfConfigured(Boolean(d.configured));
+                            setRfMaskedKey("saved");
+                            setRfKeyInput("");
+                            setRfFeedback("Roboflow API key saved to .env");
+                          } else {
+                            setRfFeedback(`Error: ${res.status}`);
+                          }
+                        } catch (e: any) {
+                          setRfFeedback(e?.message || "Failed to save key");
+                        } finally {
+                          setRfSaving(false);
+                        }
+                      }}
+                      className="h-8 px-3.5 rounded-lg bg-zinc-100 hover:bg-white disabled:opacity-40 text-zinc-950 text-xs font-medium transition-colors shrink-0"
+                    >
+                      {rfSaving ? "Saving..." : "Save key"}
+                    </button>
+                  </div>
+                  {rfFeedback && (
+                    <div className="text-[11px] text-emerald-400">{rfFeedback}</div>
+                  )}
                 </div>
               </div>
             )}
