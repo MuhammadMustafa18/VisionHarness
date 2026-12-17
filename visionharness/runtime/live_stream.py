@@ -207,6 +207,8 @@ class LiveCameraWorker:
         ocr_exclude: Optional[List[str]] = None,
         ocr_include: Optional[List[str]] = None,
         horizontal_only: bool = False,
+        reference_id: Optional[str] = None,
+        reference_threshold: Optional[float] = None,
         append: bool = False,
         rule_id: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -248,6 +250,8 @@ class LiveCameraWorker:
             "ocr_exclude": norm_exclude,
             "ocr_include": norm_include,
             "horizontal_only": bool(horizontal_only),
+            "reference_id": reference_id.strip() if isinstance(reference_id, str) and reference_id.strip() else None,
+            "reference_threshold": float(reference_threshold) if reference_threshold is not None else None,
         }
         with self.lock:
             if not append:
@@ -1006,6 +1010,13 @@ class LiveCameraWorker:
                 req_ov = rule.get("require_overlap_class")
                 miss_ov = rule.get("missing_overlap_class")
                 horiz_only = bool(rule.get("horizontal_only", False))
+                ref_id = rule.get("reference_id")
+                ref_thr = rule.get("reference_threshold")
+                ref_meta_emb = None
+                if ref_id:
+                    from visionharness.runtime.reference_matcher import load_reference_embedding, match_crop
+                    ref_meta_emb = load_reference_embedding(ref_id)
+                ref_cache = st.setdefault("ref_cache", {})
                 if detections.class_id is not None and len(detections.class_id) > 0:
                     confs = detections.confidence if detections.confidence is not None else [1.0] * len(detections.class_id)
                     tids = detections.tracker_id
@@ -1042,6 +1053,19 @@ class LiveCameraWorker:
                                 if (bw / bh) < 1.15:
                                     continue
                             tid_int = int(tids[idx_d]) if tids is not None and idx_d < len(tids) else None
+                            if ref_id and ref_meta_emb and ref_meta_emb[0] is not None and ref_meta_emb[1] is not None:
+                                cached_match = ref_cache.get(tid_int) if tid_int is not None else None
+                                if cached_match is None or (not cached_match[0] and cached_match[1] < 3):
+                                    is_ref_hit, _score = match_crop(
+                                        raw, xyxys[idx_d], ref_meta_emb[0], ref_meta_emb[1], threshold=ref_thr
+                                    )
+                                    attempts = (cached_match[1] + 1) if cached_match is not None else 1
+                                    if tid_int is not None:
+                                        ref_cache[tid_int] = (is_ref_hit, attempts)
+                                else:
+                                    is_ref_hit = cached_match[0]
+                                if not is_ref_hit:
+                                    continue
                             if unique_only and tid_int is not None and tid_int in st["track_alerted"]:
                                 continue
                             matched.append(cname)
