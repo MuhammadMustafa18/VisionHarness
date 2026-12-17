@@ -48,6 +48,8 @@ hiddenimports += [
     "psutil",
     "multipart",
     "yt_dlp",
+    "openvino",
+    "rapidocr_onnxruntime",
 ]
 
 a = Analysis(
