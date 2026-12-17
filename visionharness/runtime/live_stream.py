@@ -204,6 +204,8 @@ class LiveCameraWorker:
         require_overlap_class: Optional[str] = None,
         missing_overlap_class: Optional[str] = None,
         read_text: bool = False,
+        ocr_exclude: Optional[List[str]] = None,
+        ocr_include: Optional[List[str]] = None,
         append: bool = False,
         rule_id: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -212,6 +214,8 @@ class LiveCameraWorker:
         auto_ocr = any(
             kw in cls_n for cls_n in norm_classes for kw in ("plate", "sign", "text", "label", "ocr")
         )
+        norm_exclude = [str(x).strip().upper() for x in (ocr_exclude or []) if str(x).strip()]
+        norm_include = [str(x).strip().upper() for x in (ocr_include or []) if str(x).strip()]
         lt = line_trigger.strip().lower() if isinstance(line_trigger, str) and line_trigger.strip() else None
         if lt not in ("in", "out", "both"):
             lt = None
@@ -239,7 +243,9 @@ class LiveCameraWorker:
             "unique_tracks_only": bool(unique_tracks_only),
             "require_overlap_class": require_overlap_class.strip().lower() if isinstance(require_overlap_class, str) and require_overlap_class.strip() else None,
             "missing_overlap_class": missing_overlap_class.strip().lower() if isinstance(missing_overlap_class, str) and missing_overlap_class.strip() else None,
-            "read_text": bool(read_text) or auto_ocr,
+            "read_text": bool(read_text) or auto_ocr or bool(norm_exclude) or bool(norm_include),
+            "ocr_exclude": norm_exclude,
+            "ocr_include": norm_include,
         }
         with self.lock:
             if not append:
@@ -1092,10 +1098,18 @@ class LiveCameraWorker:
                             st["track_alerted"].clear()
                     alert_classes = rule["classes"] if absence_mode else sorted(set(matched))
                     effective_rule = rule
+                    skip_ocr_alert = False
                     if rule.get("read_text") and matched_boxes and not absence_mode:
                         try:
                             from visionharness.runtime.ocr_reader import read_crop_text
                             ocr_txt, ocr_conf = read_crop_text(raw, matched_boxes[0])
+                            norm_txt = ocr_txt.strip().upper()
+                            excl = rule.get("ocr_exclude") or []
+                            incl = rule.get("ocr_include") or []
+                            if excl and norm_txt and any(ex in norm_txt for ex in excl):
+                                skip_ocr_alert = True
+                            elif incl and (not norm_txt or not any(inc in norm_txt for inc in incl)):
+                                skip_ocr_alert = True
                             if ocr_txt:
                                 self.last_ocr_text = ocr_txt
                                 self.last_ocr_ts = now_ts
@@ -1103,6 +1117,8 @@ class LiveCameraWorker:
                                 effective_rule["label"] = f"{rule.get('label', 'OCR')} — [{ocr_txt}]"
                         except Exception as exc:
                             print(f"[LiveCameraWorker] OCR crop read warning: {exc}")
+                    if skip_ocr_alert:
+                        continue
                     self._trigger_rule_alert(
                         effective_rule,
                         st,
@@ -1292,6 +1308,22 @@ class LiveCameraWorker:
     def get_latest_jpeg(self) -> Optional[bytes]:
         with self.lock:
             return self.last_jpeg_bytes
+
+    def read_current_ocr(self, min_conf: float = 0.45) -> Dict[str, Any]:
+        """Run on-demand OCR on the latest raw frame of this live stream."""
+        with self.lock:
+            frame = self.last_raw_frame.copy() if self.last_raw_frame is not None else None
+        if frame is None:
+            return {"error": "No frame captured yet on this stream."}
+        from visionharness.runtime.ocr_reader import is_ocr_available, read_text
+
+        if not is_ocr_available():
+            return {"error": "rapidocr-onnxruntime is not installed."}
+        res = read_text(frame, min_conf=min_conf)
+        if res.get("text"):
+            self.last_ocr_text = str(res["text"])
+            self.last_ocr_ts = time.time()
+        return res
 
     def get_telemetry(self) -> Dict[str, Any]:
         with self.lock:
