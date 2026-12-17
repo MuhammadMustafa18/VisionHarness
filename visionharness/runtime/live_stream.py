@@ -84,7 +84,7 @@ class LiveCameraWorker:
         self._last_displayed_seq = -1
         self._frame_event = threading.Event()
         self._display_event = threading.Event()
-        self.live_imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "640"))
+        self.live_imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "480"))
         self.detect_stride = max(1, int(os.getenv("VISIONHARNESS_DETECT_STRIDE", "1")))
         self._stride_counter = 0
         self._last_detections: Optional[sv.Detections] = None

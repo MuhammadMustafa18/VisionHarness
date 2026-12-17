@@ -88,7 +88,7 @@ class ModelPool:
         except Exception:
             pass
 
-        imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "640"))
+        imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "480"))
         stem = resolved[:-3]
 
         if pref in ("auto", "openvino") and importlib.util.find_spec("openvino") is not None:
