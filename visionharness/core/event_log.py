@@ -92,6 +92,7 @@ def query_events(
     total = 0
     by_type: Dict[str, int] = {}
     by_class: Dict[str, int] = {}
+    by_hour: Dict[str, int] = {}
     matched: List[Dict[str, Any]] = []
 
     with _lock:
@@ -122,6 +123,10 @@ def query_events(
                 oc = ev.get("object_class", "object")
                 by_type[et] = by_type.get(et, 0) + c
                 by_class[oc] = by_class.get(oc, 0) + c
+                ts_str = str(ev.get("timestamp") or "")
+                if len(ts_str) >= 13:
+                    hr_key = ts_str[:13] + ":00"
+                    by_hour[hr_key] = by_hour.get(hr_key, 0) + c
                 matched.append(ev)
 
     return {
@@ -129,6 +134,7 @@ def query_events(
         "total_count": total,
         "by_event_type": by_type,
         "by_class": by_class,
+        "by_hour": dict(sorted(by_hour.items())),
         "window": {"start_time": start_time, "end_time": end_time},
         "recent_events": matched[-15:],
     }
