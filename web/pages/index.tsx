@@ -4505,6 +4505,44 @@ Capabilities:
                         msg.sender === "user" ? "items-end" : "items-start"
                       }`}
                     >
+                      {msg.sender === "bot" && msg.thoughts && msg.thoughts.trim().length > 0 && (() => {
+                        const thKey = `thought_${msg.id}`;
+                        const isThoughtOpen = Boolean(expandedToolCalls[thKey]);
+                        const firstLine = msg.thoughts.trim().split(/\r?\n/)[0].slice(0, 96);
+                        const isStreamingThought = !msg.text;
+                        return (
+                          <div className="w-full rounded-lg border border-white/[0.06] bg-[#101014]/80 text-[11.5px] overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedToolCalls(prev => ({
+                                  ...prev,
+                                  [thKey]: !prev[thKey],
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 flex items-center gap-2 text-left hover:bg-white/[0.03] transition-colors"
+                            >
+                              {isStreamingThought ? (
+                                <Loader2 className="w-3 h-3 text-[#0A84FF] animate-spin shrink-0" strokeWidth={2} />
+                              ) : (
+                                <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 shrink-0" />
+                              )}
+                              <span className="font-medium text-zinc-300 shrink-0">
+                                {isStreamingThought ? "Thinking" : "Thought"}
+                              </span>
+                              <span className="text-zinc-500 truncate flex-1">
+                                ({firstLine}{msg.thoughts.trim().length > 96 ? "..." : ""})
+                              </span>
+                            </button>
+                            {isThoughtOpen && (
+                              <div className="px-3 pb-2.5 pt-1 border-t border-white/[0.05] text-[11px] text-zinc-400 whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
+                                {msg.thoughts}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {msg.toolCalls && msg.toolCalls.length > 0 && (
                         <div className="flex flex-col gap-1.5 w-full">
                           {msg.toolCalls.map((tc: ToolCall, idx: number) => {
