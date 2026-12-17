@@ -353,6 +353,8 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     ocr_exclude = tool_input.get("ocr_exclude")
     ocr_include = tool_input.get("ocr_include")
     horizontal_only = bool(tool_input.get("horizontal_only", False))
+    reference_id = tool_input.get("reference_id")
+    reference_threshold = tool_input.get("reference_threshold")
     rule_id = tool_input.get("rule_id")
     append = action == "add"
 
@@ -379,6 +381,8 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         ocr_exclude=ocr_exclude,
         ocr_include=ocr_include,
         horizontal_only=horizontal_only,
+        reference_id=reference_id,
+        reference_threshold=reference_threshold,
         append=append,
         rule_id=rule_id,
     )
@@ -392,6 +396,37 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         "total_rules": len(all_rules),
         "message": f"Real-time alert '{rule['rule_id']}' armed for {rule['classes']} ({len(all_rules)} active rule(s)). Snapshots and MP4 clips will appear in Alerts.",
     }
+
+
+def _manage_references(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
+    from visionharness.runtime.reference_matcher import delete_reference, list_references, save_reference
+
+    action = (tool_input.get("action") or "list").lower()
+    if action == "list":
+        refs = list_references()
+        return {"status": "ok", "count": len(refs), "references": refs}
+    if action == "delete":
+        ref_id = (tool_input.get("ref_id") or "").strip()
+        if not ref_id:
+            return {"error": "ref_id is required for action='delete'."}
+        return {"status": "deleted" if delete_reference(ref_id) else "not_found", "ref_id": ref_id}
+    if action == "save_from_path":
+        img_path = (tool_input.get("image_path") or "").strip()
+        if not img_path or not os.path.isfile(img_path):
+            return {"error": f"Image file not found: '{img_path}'."}
+        with open(img_path, "rb") as f:
+            raw = f.read()
+        try:
+            meta = save_reference(
+                name=tool_input.get("name") or os.path.basename(img_path),
+                image_bytes=raw,
+                mode=tool_input.get("mode") or "appearance",
+                classes=tool_input.get("classes") or ["person"],
+            )
+            return {"status": "saved", "reference": meta}
+        except ValueError as exc:
+            return {"error": str(exc)}
+    return {"error": f"Unsupported action '{action}'."}
 
 
 def _read_ocr(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
@@ -642,6 +677,8 @@ def execute_vision_tool(tool_name: str, tool_input: Dict[str, Any], workspace: D
         return _set_alert_rule(tool_input, workspace)
     if tool_name == "read_ocr":
         return _read_ocr(tool_input, workspace)
+    if tool_name == "manage_references":
+        return _manage_references(tool_input, workspace)
     if tool_name == "set_dashboard_cards":
         return _set_dashboard_cards(tool_input, workspace)
     if tool_name == "list_alerts":
