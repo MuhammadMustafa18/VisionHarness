@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import Head from "next/head";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { OpenUIMessageRenderer } from "@/components/OpenUIMessageRenderer";
 import GeometryEditor from "@/components/GeometryEditor";
 import { SettingsModal } from "@/components/SettingsModal";
 import { apiFetch, apiUrl, DEFAULT_API_BASE, getServerConfig, saveServerConfig } from "@/lib/api";
@@ -4659,12 +4658,12 @@ Capabilities:
                             : "vh-ai-solid rounded-[18px] rounded-bl-[5px] px-3.5 py-2.5 max-w-[90%] vh-prose"
                         }
                       >
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                          {(msg.text || "")
-                            .replace(/<think>[\s\S]*?<\/think>/gi, "")
-                            .replace(/^[\s\S]*?<\/think>\s*/i, "")
-                            .trim()}
-                        </ReactMarkdown>
+                        <OpenUIMessageRenderer
+                          text={msg.text || ""}
+                          theme={theme}
+                          isStreaming={Boolean(isPlanning && msg.sender === "bot")}
+                          onUserAction={(actionText) => setPrompt(actionText)}
+                        />
                       </div>
                       )}
                       <span className="text-[10.5px] font-mono tabular-nums text-zinc-600 px-1">
