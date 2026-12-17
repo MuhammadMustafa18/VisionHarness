@@ -478,6 +478,20 @@ def _query_events(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict
     )
 
 
+def _search_roboflow_models(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
+    from visionharness.runtime.roboflow_hub import get_roboflow_api_key, search_roboflow_models
+
+    query = tool_input.get("query") or "yolo"
+    limit = int(tool_input.get("limit") or 8)
+    results = search_roboflow_models(query=query, limit=limit)
+    return {
+        "status": "ok",
+        "query": query,
+        "roboflow_key_configured": bool(get_roboflow_api_key()),
+        "results": results,
+    }
+
+
 def _search_hf_models(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
     query = tool_input.get("query") or "yolo"
     limit = int(tool_input.get("limit") or 6)
@@ -515,6 +529,20 @@ def _load_custom_model(tool_input: Dict[str, Any], workspace: Dict[str, Any]) ->
                 "error": "; ".join(compatibility["blockers"]),
                 "compatibility": compatibility,
             }
+    elif mode == "roboflow":
+        from visionharness.runtime.roboflow_hub import download_roboflow_weights
+
+        rf_ws = (tool_input.get("rf_workspace") or "").strip()
+        rf_proj = (tool_input.get("rf_project") or "").strip()
+        rf_ver = int(tool_input.get("rf_version") or 1)
+        if not rf_ws or not rf_proj:
+            return {"error": "rf_workspace and rf_project are required when mode='roboflow'."}
+        try:
+            dl = download_roboflow_weights(rf_ws, rf_proj, version=rf_ver)
+            local_path = dl["path"]
+            download_info = dl
+        except Exception as exc:
+            return {"error": str(exc)}
     elif mode == "local":
         local_path = (tool_input.get("local_path") or "").strip()
         if not local_path or not os.path.exists(local_path):
@@ -687,6 +715,8 @@ def execute_vision_tool(tool_name: str, tool_input: Dict[str, Any], workspace: D
         return _query_events(tool_input, workspace)
     if tool_name == "search_hf_models":
         return _search_hf_models(tool_input, workspace)
+    if tool_name == "search_roboflow_models":
+        return _search_roboflow_models(tool_input, workspace)
     if tool_name == "load_custom_model":
         return _load_custom_model(tool_input, workspace)
     if tool_name == "send_whatsapp_alert":

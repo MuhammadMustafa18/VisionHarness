@@ -317,13 +317,30 @@ class ToolRegistry:
                 handler=_default_executor,
             ),
             ToolSpec(
-                name="load_custom_model",
-                description="Download (if needed, max 150MB) and hot-swap a Hugging Face YOLO .pt/.onnx model OR open-vocabulary YOLO-World ('yolov8s-worldv2.pt') with arbitrary custom classes onto the active live stream.",
+                name="search_roboflow_models",
+                description="Search Roboflow Universe for pretrained YOLO detection models (e.g. 'license plate', 'apron', 'ppe', 'package defect'). Requires ROBOFLOW_API_KEY in Settings when downloading.",
                 input_schema={
                     "type": "object",
                     "properties": {
-                        "mode": {"type": "string", "enum": ["huggingface", "yolo_world", "local"], "description": "'huggingface' to load from HF repo_id, 'yolo_world' for instant zero-training open-vocabulary classes, or 'local' for a cached path"},
-                        "repo_id": {"type": "string", "description": "Hugging Face repo ID (e.g. 'killuminati1/construction-ppe-yolov8') when mode='huggingface'"},
+                        "query": {"type": "string", "description": "Search keyword"},
+                        "limit": {"type": "integer", "description": "Max projects to return (default 8)"},
+                    },
+                    "required": ["query"],
+                },
+                required_fields=["query"],
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="load_custom_model",
+                description="Download (if needed, max 150MB) and hot-swap a Hugging Face, Roboflow Universe, or local YOLO .pt/.onnx model OR open-vocabulary YOLO-World ('yolov8s-worldv2.pt') onto the active live stream.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "mode": {"type": "string", "enum": ["huggingface", "roboflow", "yolo_world", "local"], "description": "'huggingface', 'roboflow', 'yolo_world', or 'local'"},
+                        "repo_id": {"type": "string", "description": "Hugging Face repo ID when mode='huggingface'"},
+                        "rf_workspace": {"type": "string", "description": "Roboflow workspace slug when mode='roboflow'"},
+                        "rf_project": {"type": "string", "description": "Roboflow project slug when mode='roboflow'"},
+                        "rf_version": {"type": "integer", "description": "Roboflow project version (default 1)"},
                         "filename": {"type": "string", "description": "Optional specific .pt/.onnx filename inside the HF repo"},
                         "local_path": {"type": "string", "description": "Local model path when mode='local'"},
                         "classes": {"type": "array", "items": {"type": "string"}, "description": "Target classes to detect (required for mode='yolo_world', optional filter for huggingface)"},
