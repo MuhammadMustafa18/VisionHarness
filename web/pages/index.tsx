@@ -4701,11 +4701,32 @@ Capabilities:
                     <Plus className="w-4 h-4" strokeWidth={2} />
                     <input
                       type="file"
-                      accept="video/*"
+                      accept="video/*,image/*"
                       className="hidden"
-                      onChange={e => {
+                      onChange={async e => {
                         const f = e.target.files?.[0];
-                        if (f) setVideoFile(f);
+                        if (!f) return;
+                        if (f.type.startsWith("image/")) {
+                          try {
+                            const fd = new FormData();
+                            fd.append("file", f);
+                            fd.append("name", f.name.replace(/\.[^.]+$/, ""));
+                            fd.append("mode", /face|passport/i.test(f.name) ? "face" : "appearance");
+                            const res = await apiFetch("/api/references/upload", { method: "POST", body: fd });
+                            if (res.ok) {
+                              const data = await res.json();
+                              const r = data.reference;
+                              if (r?.ref_id) {
+                                setPrompt(prev =>
+                                  `${prev ? prev + " " : ""}[Reference photo: ref_id=${r.ref_id}, mode=${r.mode}] `.trimStart()
+                                );
+                              }
+                            }
+                          } catch {}
+                        } else {
+                          setVideoFile(f);
+                        }
+                        e.target.value = "";
                       }}
                     />
                   </label>
