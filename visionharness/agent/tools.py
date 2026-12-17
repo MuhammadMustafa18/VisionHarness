@@ -349,6 +349,9 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     unique_tracks_only = bool(tool_input.get("unique_tracks_only", False))
     require_overlap_class = tool_input.get("require_overlap_class")
     missing_overlap_class = tool_input.get("missing_overlap_class")
+    read_text = bool(tool_input.get("read_text", False))
+    ocr_exclude = tool_input.get("ocr_exclude")
+    ocr_include = tool_input.get("ocr_include")
     rule_id = tool_input.get("rule_id")
     append = action == "add"
 
@@ -371,6 +374,9 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         unique_tracks_only=unique_tracks_only,
         require_overlap_class=require_overlap_class,
         missing_overlap_class=missing_overlap_class,
+        read_text=read_text,
+        ocr_exclude=ocr_exclude,
+        ocr_include=ocr_include,
         append=append,
         rule_id=rule_id,
     )
@@ -384,6 +390,37 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         "total_rules": len(all_rules),
         "message": f"Real-time alert '{rule['rule_id']}' armed for {rule['classes']} ({len(all_rules)} active rule(s)). Snapshots and MP4 clips will appear in Alerts.",
     }
+
+
+def _read_ocr(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
+    min_conf = float(tool_input.get("min_conf") or 0.45)
+    image_path = (tool_input.get("image_path") or "").strip()
+    if image_path:
+        import cv2
+        from visionharness.runtime.ocr_reader import is_ocr_available, read_text
+
+        if not is_ocr_available():
+            return {"error": "rapidocr-onnxruntime is not installed."}
+        img = cv2.imread(image_path)
+        if img is None:
+            return {"error": f"Could not read image at '{image_path}'."}
+        return {"status": "ok", "source": image_path, **read_text(img, min_conf=min_conf)}
+
+    session_id = tool_input.get("session_id") or workspace.get("session_id") or "default_live"
+    worker = LiveStreamRegistry.get(session_id)
+    if not worker:
+        return {"error": f"No active live stream for session '{session_id}'."}
+    return {"status": "ok", "session_id": session_id, **worker.read_current_ocr(min_conf=min_conf)}
+
+
+def _set_dashboard_cards(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
+    session_id = tool_input.get("session_id") or workspace.get("session_id") or "default_live"
+    worker = LiveStreamRegistry.get(session_id)
+    if not worker:
+        return {"error": f"No active live stream for session '{session_id}'."}
+    cards = tool_input.get("cards") or []
+    saved = worker.set_dashboard_cards(cards)
+    return {"status": "ok", "session_id": session_id, "count": len(saved), "cards": saved}
 
 
 def _list_alerts(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
@@ -601,6 +638,10 @@ def execute_vision_tool(tool_name: str, tool_input: Dict[str, Any], workspace: D
         return _connect_camera_auto(tool_input, workspace)
     if tool_name == "set_alert_rule":
         return _set_alert_rule(tool_input, workspace)
+    if tool_name == "read_ocr":
+        return _read_ocr(tool_input, workspace)
+    if tool_name == "set_dashboard_cards":
+        return _set_dashboard_cards(tool_input, workspace)
     if tool_name == "list_alerts":
         return _list_alerts(tool_input, workspace)
     if tool_name == "query_events":

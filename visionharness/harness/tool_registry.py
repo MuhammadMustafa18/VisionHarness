@@ -164,9 +164,51 @@ class ToolRegistry:
                         "unique_tracks_only": {"type": "boolean", "description": "If true, fire at most once per unique tracked object ID (prevents repeat alerts on the same stationary person/object)"},
                         "require_overlap_class": {"type": "string", "description": "Box-in-box pairing: only match primary class if a box of this class overlaps it (e.g. 'bicycle')"},
                         "missing_overlap_class": {"type": "string", "description": "Box-in-box negative pairing: only match primary class if NO box of this class overlaps it (e.g. 'helmet' on 'person')"},
+                        "read_text": {"type": "boolean", "description": "If true, run RapidOCR on matched object crops (e.g. license plates, signs, labels) and include extracted text in the alert"},
+                        "ocr_exclude": {"type": "array", "items": {"type": "string"}, "description": "Optional allowlist strings to skip alerting on (e.g. known plates ['LEA-123', 'LHR-456'])"},
+                        "ocr_include": {"type": "array", "items": {"type": "string"}, "description": "Optional watchlist strings: only fire alert if OCR text matches one of these"},
                         "label": {"type": "string", "description": "Human-readable rule label"},
                         "session_id": {"type": "string", "description": "Optional live stream session ID"},
                     },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="read_ocr",
+                description="Run on-demand RapidOCR text extraction on the active live stream frame or an image file path (e.g. read a license plate, sign, meter, or label right now).",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "session_id": {"type": "string", "description": "Optional live stream session ID"},
+                        "image_path": {"type": "string", "description": "Optional local image path instead of live stream frame"},
+                        "min_conf": {"type": "number", "description": "Minimum OCR confidence 0.1-0.99 (default 0.45)"},
+                    },
+                },
+                handler=_default_executor,
+            ),
+            ToolSpec(
+                name="set_dashboard_cards",
+                description="Pin, update, or clear custom Liquid Glass telemetry cards below the live CCTV stream canvas (never covering the video) for any user-requested metric.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "session_id": {"type": "string", "description": "Optional live stream session ID"},
+                        "cards": {
+                            "type": "array",
+                            "description": "List of cards to display below the stream (pass [] to clear)",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": {"type": "string"},
+                                    "title": {"type": "string"},
+                                    "value": {"type": "string"},
+                                    "status": {"type": "string"},
+                                    "subtitle": {"type": "string"},
+                                },
+                            },
+                        },
+                    },
+                    "required": ["cards"],
                 },
                 handler=_default_executor,
             ),
