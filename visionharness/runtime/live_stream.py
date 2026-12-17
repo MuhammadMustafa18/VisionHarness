@@ -766,7 +766,7 @@ class LiveCameraWorker:
             cached_labels: List[str] = []
             cur_inside = 0
             det_ts = 0.0
-            sync_mode = self.detect_stride <= 1 and 0.0 < self.infer_fps < 10.0
+            sync_mode = self.detect_stride <= 1 and 0.0 < self.infer_fps < 15.0
             with self.lock:
                 if sync_mode:
                     if self._synced_frame is not None and self._synced_seq != self._last_displayed_seq:
@@ -784,7 +784,7 @@ class LiveCameraWorker:
                 annotated = synced
             elif raw is not None:
                 # Drop stale cached boxes if inference lagged > 250ms behind live video
-                if det_ts > 0 and (time.time() - det_ts) > 0.25:
+                if det_ts > 0 and (time.time() - det_ts) > 0.5:
                     cached_det = None
                 annotated = self._render_overlays(raw, cached_det, cached_labels, cur_inside)
             else:
@@ -972,7 +972,7 @@ class LiveCameraWorker:
                         labels.append(cls_name)
 
             # Render annotated frame for alert snapshots or pixel-locked sync mode
-            need_sync = self.detect_stride <= 1 and 0.0 < self.infer_fps < 10.0
+            need_sync = self.detect_stride <= 1 and 0.0 < self.infer_fps < 15.0
             annotated = self._render_overlays(raw, detections, labels, cur_inside_count) if (self.alert_rules or need_sync) else raw
 
             with self.lock:
