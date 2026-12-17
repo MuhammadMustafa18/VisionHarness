@@ -206,6 +206,7 @@ class LiveCameraWorker:
         read_text: bool = False,
         ocr_exclude: Optional[List[str]] = None,
         ocr_include: Optional[List[str]] = None,
+        horizontal_only: bool = False,
         append: bool = False,
         rule_id: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -246,6 +247,7 @@ class LiveCameraWorker:
             "read_text": bool(read_text) or auto_ocr or bool(norm_exclude) or bool(norm_include),
             "ocr_exclude": norm_exclude,
             "ocr_include": norm_include,
+            "horizontal_only": bool(horizontal_only),
         }
         with self.lock:
             if not append:
@@ -1003,6 +1005,7 @@ class LiveCameraWorker:
                 unique_only = bool(rule.get("unique_tracks_only", False))
                 req_ov = rule.get("require_overlap_class")
                 miss_ov = rule.get("missing_overlap_class")
+                horiz_only = bool(rule.get("horizontal_only", False))
                 if detections.class_id is not None and len(detections.class_id) > 0:
                     confs = detections.confidence if detections.confidence is not None else [1.0] * len(detections.class_id)
                     tids = detections.tracker_id
@@ -1032,6 +1035,12 @@ class LiveCameraWorker:
                                 continue
                             if miss_ov and any(_boxes_overlap(xyxys[idx_d], ob) for ob in ov_boxes):
                                 continue
+                            if horiz_only:
+                                bx1, by1, bx2, by2 = [float(v) for v in xyxys[idx_d][:4]]
+                                bw = max(1.0, bx2 - bx1)
+                                bh = max(1.0, by2 - by1)
+                                if (bw / bh) < 1.15:
+                                    continue
                             tid_int = int(tids[idx_d]) if tids is not None and idx_d < len(tids) else None
                             if unique_only and tid_int is not None and tid_int in st["track_alerted"]:
                                 continue

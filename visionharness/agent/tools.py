@@ -352,6 +352,7 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     read_text = bool(tool_input.get("read_text", False))
     ocr_exclude = tool_input.get("ocr_exclude")
     ocr_include = tool_input.get("ocr_include")
+    horizontal_only = bool(tool_input.get("horizontal_only", False))
     rule_id = tool_input.get("rule_id")
     append = action == "add"
 
@@ -377,6 +378,7 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         read_text=read_text,
         ocr_exclude=ocr_exclude,
         ocr_include=ocr_include,
+        horizontal_only=horizontal_only,
         append=append,
         rule_id=rule_id,
     )

@@ -167,6 +167,7 @@ class ToolRegistry:
                         "read_text": {"type": "boolean", "description": "If true, run RapidOCR on matched object crops (e.g. license plates, signs, labels) and include extracted text in the alert"},
                         "ocr_exclude": {"type": "array", "items": {"type": "string"}, "description": "Optional allowlist strings to skip alerting on (e.g. known plates ['LEA-123', 'LHR-456'])"},
                         "ocr_include": {"type": "array", "items": {"type": "string"}, "description": "Optional watchlist strings: only fire alert if OCR text matches one of these"},
+                        "horizontal_only": {"type": "boolean", "description": "If true, only match objects whose bounding box is wider than tall (width/height >= 1.15) for fall / man-down detection (combine with min_duration_sec)"},
                         "label": {"type": "string", "description": "Human-readable rule label"},
                         "session_id": {"type": "string", "description": "Optional live stream session ID"},
                     },
