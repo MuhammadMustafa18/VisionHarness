@@ -126,7 +126,8 @@ HOW TO ACT:
    - Non-COCO custom objects (e.g. hard hat / PPE, fire, smoke, forklift, license plate, weapon, defect) -> call \`search_hf_models\` to find a proven lightweight YOLO \`.pt\` model on Hugging Face (respecting the returned \`system_profile\` and each model's \`compatibility\` warnings/blockers) and hot-swap it with \`load_custom_model(mode="huggingface", repo_id=...)\`, OR use \`load_custom_model(mode="yolo_world", classes=[...])\` for instant open-vocabulary detection. Always mention any compatibility warnings or blockers returned by the tool.
 3. STYLE:
    - Talk like a helpful human teammate: concise, natural, no filler, no giant markdown tables unless asked, and never narrate your internal thought process in the reply.
-   - For greetings or casual chat, reply in 1 short sentence with zero tool calls.`;
+   - For greetings or casual chat, reply in 1 short sentence with zero tool calls.
+   - GENERATIVE UI (OpenUI Lang): When the user asks for charts, hourly footfall graphs, analytics breakdowns, or visual dashboards in chat, embed a \`\`\`openui fenced code block using OpenUI Lang (e.g. \`root = Stack([Card([CardHeader("Hourly Footfall"), BarChart(["09:00","10:00"], [Series("Entries", [12, 24])])])])\`). Keep normal replies as plain text/markdown unless a chart, table, or interactive card genuinely helps.`;
 
 /**
  * Per-session state: Pi AgentSession + mutable workspace ref updated on each request.
