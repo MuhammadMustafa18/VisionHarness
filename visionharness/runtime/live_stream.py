@@ -136,6 +136,7 @@ class LiveCameraWorker:
         self.last_ocr_text: str = ""
         self.last_ocr_ts: float = 0.0
         self.dashboard_cards: List[Dict[str, Any]] = []
+        self._matched_ref_names: Dict[int, str] = {}
 
         # Pre-event JPEG ring buffer (~7s at ~5-6 fps = 40 frames) for 15s alert MP4 clips
         self._clip_ring: deque = deque(maxlen=40)
@@ -945,7 +946,12 @@ class LiveCameraWorker:
                     if detections.class_id is not None and idx_l < len(detections.class_id) and self.model:
                         cls_name = str(self.model.names.get(int(detections.class_id[idx_l]), primary_cls))
                     if detections.tracker_id is not None and idx_l < len(detections.tracker_id):
-                        labels.append(f"{cls_name} #{int(detections.tracker_id[idx_l])}")
+                        tid_l = int(detections.tracker_id[idx_l])
+                        ref_lbl = self._matched_ref_names.get(tid_l)
+                        if ref_lbl:
+                            labels.append(f"MATCH: {ref_lbl} #{tid_l}")
+                        else:
+                            labels.append(f"{cls_name} #{tid_l}")
                     else:
                         labels.append(cls_name)
 
@@ -1066,6 +1072,8 @@ class LiveCameraWorker:
                                     is_ref_hit = cached_match[0]
                                 if not is_ref_hit:
                                     continue
+                                if tid_int is not None:
+                                    self._matched_ref_names[tid_int] = str(ref_meta_emb[0].get("name") or "Target")
                             if unique_only and tid_int is not None and tid_int in st["track_alerted"]:
                                 continue
                             matched.append(cname)
