@@ -9,7 +9,7 @@ An open-source, self-hosted agentic platform that turns natural language into ve
 
 *Free & Open Source · Zero Cloud Subscription · Bring Your Own Model · Real-Time Local Execution*
 
-[Website](#) · [See It in Action](#see-it-in-action) · [Try a Prompt](#try-a-prompt) · [Features & Capabilities](#features--capabilities) · [WhatsApp Alert Bridge](#whatsapp-alert-dispatcher-baileys) · [Get Started](#get-started) · [Architecture](#how-it-works) · [Build from Source](#build-from-source) · [Contact](#author--contact)
+[Download Desktop App (Windows)](https://github.com/MuhammadMustafa18/VisionHarness/releases/latest) · [24/7 Cloud VPS Guide](./docs/ORACLE_CLOUD_VPS.md) · [See It in Action](#see-it-in-action) · [Try a Prompt](#try-a-prompt) · [Features & Capabilities](#features--capabilities) · [WhatsApp Alert Bridge](#whatsapp-alert-dispatcher-baileys) · [Get Started](#get-started) · [Architecture](#how-it-works) · [Build from Source](#build-from-source)
 
 ---
 
@@ -35,11 +35,16 @@ VisionOps is free, open-source software. Language model inference uses standard 
 
 ## What's New in v0.2
 
-- **Live CCTV & IP Webcam Studio**: Connect any phone IP camera (`http://<ip>:8080/video`) or security camera RTSP feed. Features zero-lag thread buffering (`CAP_PROP_BUFFERSIZE=1`), live in-video HUD overlays, and real-time telemetry streaming (FPS, footfall, current inside, active tracks).
-- **Instant VLM Spatial Grounding**: When a video or stream connects, the vision agent snapshots the scene and automatically identifies perspective, key physical boundaries, and objects using multimodal VLM intelligence.
-- **Interactive Visual Geometry Editor**: Move vertices, reshape polygons, or set directional tripwires directly on the canvas with real-time audit diff logging before executing.
-- **WhatsApp Alert Dispatcher (Baileys Multi-Device)**: Real-time CCTV intrusion and breach notifications sent directly to your WhatsApp with snapshot pictures attached — no WhatsApp Business API fees or approvals needed. Built on `@whiskeysockets/baileys` with in-app QR code pairing.
-- **Google Flow-Inspired Minimalist Studio**: Clean monochrome zinc & obsidian interface, collapsible navigation, separate tabs for offline Workspaces, Live Camera Feeds, Models/Characters, and Notification Alerts.
+- **1-Click Desktop Installer (Windows):** Standalone Tauri + Next.js desktop app with bundled Python CV sidecar and Pi/ACP agent bridge — download the `.exe` or `.msi` from [GitHub Releases](https://github.com/MuhammadMustafa18/VisionHarness/releases/latest) with zero terminal setup.
+- **Subscription-Powered Agent (ACP) & BYOK:** Bring your existing **Antigravity**, **Claude Code**, or **Codex** subscription via Agent Client Protocol (ACP) — or BYOK (OpenAI/Anthropic/Gemini/Ollama) — with live collapsible **Thinking / Thought** and tool-call observability in chat.
+- **OpenVINO Intel GPU (`xpu`) + COCO INT8 + Live Performance Controls:** Automatic OpenVINO/ONNX export & caching in `ModelPool` (with COCO-only INT8 quantization via `nncf`), decoupled display/inference threading, live **Detect stride (`1x`/`2x`/`3x`)** & **Input size (`320`/`480`/`640`)** controls, and hardware auto-profiles (`Lite`/`Standard`/`Full`).
+- **Composable n8n-Style Event Pipelines:** Chain arbitrary post-trigger nodes (`vlm_verify` → `crop_detect` → `ocr_read` → `reference_match` → `update_card`) on frozen event snapshots with zero live FPS penalty.
+- **On-Demand & Triggered RapidOCR:** Lightweight ONNX OCR (`read_ocr` tool + `ocr_exclude` allowlists / `ocr_include` watchlists) for license plates, signs, and labels.
+- **"Find This" Reference-Image Matching & Fall Detection:** Upload a face or appearance photo directly in chat (`+`) to match & label (`MATCH: <Name>`) tracked people/objects/vehicles, plus `horizontal_only` posture filtering for fall / man-down alerts.
+- **On-the-Fly Community Models (Hugging Face + Roboflow Universe):** Search, download, and hot-swap custom `.pt` weights (fire/smoke, PPE, plates, defects) or open-vocabulary **YOLO-World** without restarting the stream.
+- **Dynamic Liquid Glass Widget Strip & Inline OpenUI Charts:** Live metric cards below the stream (Live Count, Line Crossing `in`/`out`/`net`, Zone Dwell/Absence Stopwatch, Armed Rules / Last OCR, and agent-pinned custom cards) + hourly `by_hour` footfall charts rendered inline in chat via **OpenUI**.
+- **14s Event Clips, Rolling 24/7 NVR & Multi-Channel Alerts:** Pre/post-event MP4 clips, rolling 24/7 NVR segment recorder, WhatsApp (Baileys QR pairing), Telegram, Discord, and Webhook dispatch.
+- **1-Line 24/7 Cloud VPS + Phone Access:** Deploy on Oracle Cloud / Linux via `scripts/install_vps.sh`, pair in 1 click with `python -m visionharness.pair` (`visionharness://pair?...`), and control from desktop or phone. See [docs/ORACLE_CLOUD_VPS.md](./docs/ORACLE_CLOUD_VPS.md).
 
 ---
 
@@ -59,10 +64,11 @@ VisionOps is free, open-source software. Language model inference uses standard 
 </div>
 
 ### Try a Prompt
-- *"Count how many people enter and exit through the front doorway."*
-- *"Track clear plastic bottles on the conveyor belt and alert me if throughput drops below 10/min."*
-- *"Monitor the chicken enclosure perimeter and alert my WhatsApp if a predator or dog enters the zone."*
-- *"Calculate the average dwell time of customers waiting in the checkout queue."*
+- *"Count how many people enter and exit through the front doorway and show me an hourly footfall bar chart."*
+- *"Alert me whenever a car enters, read its number plate, and ignore LEA-123 and LHR-456."*
+- *"Alert me if someone falls and stays down for more than 10 seconds."*
+- *"Alert me once per unique person not wearing a yellow construction helmet."*
+- *"Upload a reference photo via `+` → Alert me when this person/car enters the gate."*
 
 The vision agent decomposes requests, maps user concepts to detector classes, checks spatial orientation, and presents verified execution plans before running inference.
 
@@ -70,16 +76,16 @@ The vision agent decomposes requests, maps user concepts to detector classes, ch
 
 ### What Your Vision Agent Can Do
 
-| Capability | In VisionOps |
+| Capability | In VisionOps (VisionHarness) |
 | :--- | :--- |
-| **Natural Language to CV** | Conversational planner transforms plain English objectives into deterministic, structured workflow specs (`spec.json`). |
-| **Multimodal Scene Grounding** | VLM inspects sample frames to understand camera angles, identify objects, and propose normalized polygon zones or crossing lines. |
-| **Interactive Geometry Editor** | Visually fine-tune, drag, or redraw polygon vertices and tripwire lines directly on the video canvas with audit diff history. |
-| **Live Stream Ingestion** | Connect phone IP webcams (HTTP-MJPEG), security cameras (RTSP), USB webcams, or pre-recorded MP4/AVI videos. |
-| **Zero-Lag CCTV Engine** | Background threaded frame grabber with single-frame FIFO buffer prevents network latency buildup. |
-| **In-Video Telemetry HUD** | Dynamic in-stream HUD cards render live FPS, cumulative footfall, current occupants, and active track counts directly into the frame. |
-| **Instant WhatsApp Alerts** | Dispatches high-priority security notifications with attached snapshot crops directly to your WhatsApp chat or security group. |
-| **Component Registry** | Searchable verified models: YOLOv8/YOLO11 detectors, ByteTrack & BoT-SORT trackers, Supervision spatial annotators. |
+| **Natural Language to CV (ACP + BYOK)** | Conversational agent powered by Antigravity / Claude Code / Codex (ACP) or BYOK turns plain English into deterministic live workflows & composable pipelines. |
+| **On-the-Fly Community Models** | Searches & hot-swaps YOLO `.pt` weights from **Hugging Face** and **Roboflow Universe** (plus **YOLO-World**), auto-exporting to **OpenVINO** (Intel GPU/CPU + COCO INT8). |
+| **Composable Event Pipelines** | Chain `vlm_verify`, `crop_detect` (secondary `.pt`), `ocr_read`, `reference_match`, and `update_card` on frozen event frames with zero live FPS impact. |
+| **Interactive Geometry Editor** | Drag polygon vertices, ignore/exclusion masks, and direction-aware tripwire lines (`in`/`out`/`both`) directly on live streams with border/fill sliders. |
+| **Live Stream Ingestion** | RTSP CCTV (TCP + sub-stream rewrite), IP Webcams, USB cameras, auto-looping YouTube URLs (`yt-dlp`), local MP4s, and browser tab sharing. |
+| **RapidOCR & Reference Matching** | On-demand/triggered ONNX OCR (`RapidOCR` with allowlist/watchlist) and visual "Find This" face/appearance matching (`MATCH: <Name>` boxes). |
+| **Dynamic Widget Strip & OpenUI Charts** | Liquid Glass telemetry cards below the stream (Live Count, Line Crossing, Dwell/Absence Stopwatch) + inline **OpenUI** charts & tables in chat. |
+| **24/7 NVR, Clips & Instant Alerts** | 14s pre/post-event MP4 clips, rolling 24/7 NVR recording, Alerts gallery, and WhatsApp (Baileys QR), Telegram, Discord, & Webhook dispatch. |
 
 ---
 
