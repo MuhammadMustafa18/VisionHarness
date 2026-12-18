@@ -462,26 +462,7 @@ class LiveCameraWorker:
                     target_model,
                     classes=list(new_spec.detector.classes or []) if new_spec and new_spec.detector else None,
                 )
-                now_vel = time.time()
-            if detections.tracker_id is not None and len(detections) > 0:
-                for idx_v, tid_v in enumerate(detections.tracker_id):
-                    tid_int_v = int(tid_v)
-                    bx1, by1, bx2, by2 = [float(v) for v in detections.xyxy[idx_v][:4]]
-                    cx, cy = (bx1 + bx2) * 0.5, (by1 + by2) * 0.5
-                    prev_p = self._track_prev_pos.get(tid_int_v)
-                    if prev_p is not None:
-                        dt_v = now_vel - prev_p[2]
-                        if 0.02 <= dt_v <= 1.0:
-                            vx = (cx - prev_p[0]) / dt_v
-                            vy = (cy - prev_p[1]) / dt_v
-                            old_v = self._track_vel.get(tid_int_v, (vx, vy))
-                            self._track_vel[tid_int_v] = (
-                                old_v[0] * 0.4 + vx * 0.6,
-                                old_v[1] * 0.4 + vy * 0.6,
-                            )
-                    self._track_prev_pos[tid_int_v] = (cx, cy, now_vel)
-
-            with self.lock:
+                with self.lock:
                     self._model_handle = handle
                     self.model = handle.model
                     self._loaded_model_name = handle.model_name
@@ -642,25 +623,6 @@ class LiveCameraWorker:
 
             consecutive_failures = 0
             recovered = self._offline_notified
-            now_vel = time.time()
-            if detections.tracker_id is not None and len(detections) > 0:
-                for idx_v, tid_v in enumerate(detections.tracker_id):
-                    tid_int_v = int(tid_v)
-                    bx1, by1, bx2, by2 = [float(v) for v in detections.xyxy[idx_v][:4]]
-                    cx, cy = (bx1 + bx2) * 0.5, (by1 + by2) * 0.5
-                    prev_p = self._track_prev_pos.get(tid_int_v)
-                    if prev_p is not None:
-                        dt_v = now_vel - prev_p[2]
-                        if 0.02 <= dt_v <= 1.0:
-                            vx = (cx - prev_p[0]) / dt_v
-                            vy = (cy - prev_p[1]) / dt_v
-                            old_v = self._track_vel.get(tid_int_v, (vx, vy))
-                            self._track_vel[tid_int_v] = (
-                                old_v[0] * 0.4 + vx * 0.6,
-                                old_v[1] * 0.4 + vy * 0.6,
-                            )
-                    self._track_prev_pos[tid_int_v] = (cx, cy, now_vel)
-
             with self.lock:
                 self.last_raw_frame = frame
                 self._frame_seq += 1
@@ -816,25 +778,6 @@ class LiveCameraWorker:
             cur_inside = 0
             det_ts = 0.0
             sync_mode = self.detect_stride <= 1 and 0.0 < self.infer_fps < 15.0
-            now_vel = time.time()
-            if detections.tracker_id is not None and len(detections) > 0:
-                for idx_v, tid_v in enumerate(detections.tracker_id):
-                    tid_int_v = int(tid_v)
-                    bx1, by1, bx2, by2 = [float(v) for v in detections.xyxy[idx_v][:4]]
-                    cx, cy = (bx1 + bx2) * 0.5, (by1 + by2) * 0.5
-                    prev_p = self._track_prev_pos.get(tid_int_v)
-                    if prev_p is not None:
-                        dt_v = now_vel - prev_p[2]
-                        if 0.02 <= dt_v <= 1.0:
-                            vx = (cx - prev_p[0]) / dt_v
-                            vy = (cy - prev_p[1]) / dt_v
-                            old_v = self._track_vel.get(tid_int_v, (vx, vy))
-                            self._track_vel[tid_int_v] = (
-                                old_v[0] * 0.4 + vx * 0.6,
-                                old_v[1] * 0.4 + vy * 0.6,
-                            )
-                    self._track_prev_pos[tid_int_v] = (cx, cy, now_vel)
-
             with self.lock:
                 if sync_mode:
                     if self._synced_frame is not None and self._synced_seq != self._last_displayed_seq:
@@ -883,25 +826,6 @@ class LiveCameraWorker:
 
             _, jpeg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 68])
             jpeg_bytes = jpeg.tobytes()
-            now_vel = time.time()
-            if detections.tracker_id is not None and len(detections) > 0:
-                for idx_v, tid_v in enumerate(detections.tracker_id):
-                    tid_int_v = int(tid_v)
-                    bx1, by1, bx2, by2 = [float(v) for v in detections.xyxy[idx_v][:4]]
-                    cx, cy = (bx1 + bx2) * 0.5, (by1 + by2) * 0.5
-                    prev_p = self._track_prev_pos.get(tid_int_v)
-                    if prev_p is not None:
-                        dt_v = now_vel - prev_p[2]
-                        if 0.02 <= dt_v <= 1.0:
-                            vx = (cx - prev_p[0]) / dt_v
-                            vy = (cy - prev_p[1]) / dt_v
-                            old_v = self._track_vel.get(tid_int_v, (vx, vy))
-                            self._track_vel[tid_int_v] = (
-                                old_v[0] * 0.4 + vx * 0.6,
-                                old_v[1] * 0.4 + vy * 0.6,
-                            )
-                    self._track_prev_pos[tid_int_v] = (cx, cy, now_vel)
-
             with self.lock:
                 self.last_annotated_frame = annotated
                 self.last_jpeg_bytes = jpeg_bytes
@@ -916,25 +840,6 @@ class LiveCameraWorker:
 
         while self.is_running:
             raw = None
-            now_vel = time.time()
-            if detections.tracker_id is not None and len(detections) > 0:
-                for idx_v, tid_v in enumerate(detections.tracker_id):
-                    tid_int_v = int(tid_v)
-                    bx1, by1, bx2, by2 = [float(v) for v in detections.xyxy[idx_v][:4]]
-                    cx, cy = (bx1 + bx2) * 0.5, (by1 + by2) * 0.5
-                    prev_p = self._track_prev_pos.get(tid_int_v)
-                    if prev_p is not None:
-                        dt_v = now_vel - prev_p[2]
-                        if 0.02 <= dt_v <= 1.0:
-                            vx = (cx - prev_p[0]) / dt_v
-                            vy = (cy - prev_p[1]) / dt_v
-                            old_v = self._track_vel.get(tid_int_v, (vx, vy))
-                            self._track_vel[tid_int_v] = (
-                                old_v[0] * 0.4 + vx * 0.6,
-                                old_v[1] * 0.4 + vy * 0.6,
-                            )
-                    self._track_prev_pos[tid_int_v] = (cx, cy, now_vel)
-
             with self.lock:
                 if self.last_raw_frame is not None and self._frame_seq != self._last_processed_seq:
                     raw = self.last_raw_frame.copy()
@@ -1126,25 +1031,6 @@ class LiveCameraWorker:
                     self._display_event.set()
 
             # Multi-rule real-time evaluation (per-zone binding, per-track dwell time, VLM verify, MP4 clip)
-            now_vel = time.time()
-            if detections.tracker_id is not None and len(detections) > 0:
-                for idx_v, tid_v in enumerate(detections.tracker_id):
-                    tid_int_v = int(tid_v)
-                    bx1, by1, bx2, by2 = [float(v) for v in detections.xyxy[idx_v][:4]]
-                    cx, cy = (bx1 + bx2) * 0.5, (by1 + by2) * 0.5
-                    prev_p = self._track_prev_pos.get(tid_int_v)
-                    if prev_p is not None:
-                        dt_v = now_vel - prev_p[2]
-                        if 0.02 <= dt_v <= 1.0:
-                            vx = (cx - prev_p[0]) / dt_v
-                            vy = (cy - prev_p[1]) / dt_v
-                            old_v = self._track_vel.get(tid_int_v, (vx, vy))
-                            self._track_vel[tid_int_v] = (
-                                old_v[0] * 0.4 + vx * 0.6,
-                                old_v[1] * 0.4 + vy * 0.6,
-                            )
-                    self._track_prev_pos[tid_int_v] = (cx, cy, now_vel)
-
             with self.lock:
                 rules_snapshot = list(self.alert_rules)
             now_ts = time.time()
@@ -1383,26 +1269,7 @@ class LiveCameraWorker:
             box_copy = list(box_xyxy) if box_xyxy else None
 
             def _upsert_card(card: Dict[str, Any]) -> None:
-                now_vel = time.time()
-            if detections.tracker_id is not None and len(detections) > 0:
-                for idx_v, tid_v in enumerate(detections.tracker_id):
-                    tid_int_v = int(tid_v)
-                    bx1, by1, bx2, by2 = [float(v) for v in detections.xyxy[idx_v][:4]]
-                    cx, cy = (bx1 + bx2) * 0.5, (by1 + by2) * 0.5
-                    prev_p = self._track_prev_pos.get(tid_int_v)
-                    if prev_p is not None:
-                        dt_v = now_vel - prev_p[2]
-                        if 0.02 <= dt_v <= 1.0:
-                            vx = (cx - prev_p[0]) / dt_v
-                            vy = (cy - prev_p[1]) / dt_v
-                            old_v = self._track_vel.get(tid_int_v, (vx, vy))
-                            self._track_vel[tid_int_v] = (
-                                old_v[0] * 0.4 + vx * 0.6,
-                                old_v[1] * 0.4 + vy * 0.6,
-                            )
-                    self._track_prev_pos[tid_int_v] = (cx, cy, now_vel)
-
-            with self.lock:
+                with self.lock:
                     cid = card.get("id")
                     existing = [c for c in self.dashboard_cards if c.get("id") != cid]
                     existing.append(card)
@@ -1515,25 +1382,6 @@ class LiveCameraWorker:
         dispatch_alert_notifications(event)
 
         if rule.get("record_clip", True):
-            now_vel = time.time()
-            if detections.tracker_id is not None and len(detections) > 0:
-                for idx_v, tid_v in enumerate(detections.tracker_id):
-                    tid_int_v = int(tid_v)
-                    bx1, by1, bx2, by2 = [float(v) for v in detections.xyxy[idx_v][:4]]
-                    cx, cy = (bx1 + bx2) * 0.5, (by1 + by2) * 0.5
-                    prev_p = self._track_prev_pos.get(tid_int_v)
-                    if prev_p is not None:
-                        dt_v = now_vel - prev_p[2]
-                        if 0.02 <= dt_v <= 1.0:
-                            vx = (cx - prev_p[0]) / dt_v
-                            vy = (cy - prev_p[1]) / dt_v
-                            old_v = self._track_vel.get(tid_int_v, (vx, vy))
-                            self._track_vel[tid_int_v] = (
-                                old_v[0] * 0.4 + vx * 0.6,
-                                old_v[1] * 0.4 + vy * 0.6,
-                            )
-                    self._track_prev_pos[tid_int_v] = (cx, cy, now_vel)
-
             with self.lock:
                 pre_frames = list(self._clip_ring)
             threading.Thread(
