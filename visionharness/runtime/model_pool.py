@@ -37,6 +37,15 @@ class ModelPool:
 
     _lock = threading.Lock()
     _models: Dict[str, SharedModelHandle] = {}
+    # Only standard COCO base models get INT8 calibration; custom fine-tuned .pt weights stay FP16/FP32
+    _COCO_INT8_WHITELIST = frozenset({
+        "yolo11n.pt",
+        "yolo11s.pt",
+        "yolov8n.pt",
+        "yolov8s.pt",
+        "yolov8m.pt",
+        "yolo11m.pt",
+    })
 
     @classmethod
     def _make_key(cls, model_name: str, classes: Optional[List[str]] = None) -> str:
@@ -93,6 +102,24 @@ class ModelPool:
 
         if pref in ("auto", "openvino") and importlib.util.find_spec("openvino") is not None:
             ov_tag, ov_dev = cls._detect_openvino_device()
+            base_name = os.path.basename(resolved).lower()
+            allow_int8 = (
+                base_name in cls._COCO_INT8_WHITELIST
+                and os.getenv("VISIONHARNESS_OPENVINO_INT8", "1").strip().lower() in ("1", "true", "yes")
+                and importlib.util.find_spec("nncf") is not None
+            )
+            if allow_int8:
+                int8_dir = f"{stem}_int8_openvino_model"
+                if os.path.isdir(int8_dir):
+                    return int8_dir, f"{ov_tag}-int8", ov_dev
+                try:
+                    print(f"[ModelPool] Exporting COCO model {base_name} to OpenVINO INT8 (imgsz={imgsz})...")
+                    exported = YOLO(resolved).export(format="openvino", imgsz=imgsz, int8=True)
+                    if exported and os.path.exists(str(exported)):
+                        return str(exported), f"{ov_tag}-int8", ov_dev
+                except Exception as exc:
+                    print(f"[ModelPool] OpenVINO INT8 export failed for {resolved}, falling back to FP16/FP32: {exc}")
+
             ov_dir = f"{stem}_openvino_model"
             if os.path.isdir(ov_dir):
                 return ov_dir, ov_tag, ov_dev
