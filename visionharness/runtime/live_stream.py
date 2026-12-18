@@ -788,7 +788,8 @@ class LiveCameraWorker:
             cached_labels: List[str] = []
             cur_inside = 0
             det_ts = 0.0
-            sync_mode = self.detect_stride <= 1 and 0.0 < self.infer_fps < 15.0
+            # Always use the decoupled display loop + velocity extrapolation so video stays smooth (~22fps)
+            sync_mode = False
             with self.lock:
                 if sync_mode:
                     if self._synced_frame is not None and self._synced_seq != self._last_displayed_seq:
