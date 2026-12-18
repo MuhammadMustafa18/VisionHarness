@@ -170,6 +170,11 @@ class ToolRegistry:
                         "horizontal_only": {"type": "boolean", "description": "If true, only match objects whose bounding box is wider than tall (width/height >= 1.15) for fall / man-down detection (combine with min_duration_sec)"},
                         "reference_id": {"type": "string", "description": "Optional saved reference photo ID (e.g. 'ref_abc123') for 'Find This' face or appearance matching"},
                         "reference_threshold": {"type": "number", "description": "Optional cosine similarity threshold (default ~0.52 face, ~0.62 appearance)"},
+                        "pipeline": {
+                            "type": "array",
+                            "description": "Optional ordered n8n-style sequence of nodes run on the frozen event snapshot/crop before alerting. Node types: vlm_verify ({type, prompt, use_crop?}), crop_detect ({type, model, target_class?, conf?, require_match?}), ocr_read ({type, min_conf?, exclude?, include?}), reference_match ({type, reference_id, threshold?}), update_card ({type, id?, title, value_template?, status?, subtitle?}).",
+                            "items": {"type": "object"},
+                        },
                         "label": {"type": "string", "description": "Human-readable rule label"},
                         "session_id": {"type": "string", "description": "Optional live stream session ID"},
                     },

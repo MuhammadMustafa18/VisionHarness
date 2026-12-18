@@ -355,6 +355,7 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     horizontal_only = bool(tool_input.get("horizontal_only", False))
     reference_id = tool_input.get("reference_id")
     reference_threshold = tool_input.get("reference_threshold")
+    pipeline = tool_input.get("pipeline")
     rule_id = tool_input.get("rule_id")
     append = action == "add"
 
@@ -383,6 +384,7 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         horizontal_only=horizontal_only,
         reference_id=reference_id,
         reference_threshold=reference_threshold,
+        pipeline=pipeline,
         append=append,
         rule_id=rule_id,
     )
