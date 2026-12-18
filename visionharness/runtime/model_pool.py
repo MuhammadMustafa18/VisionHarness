@@ -37,6 +37,7 @@ class ModelPool:
 
     _lock = threading.Lock()
     _models: Dict[str, SharedModelHandle] = {}
+    _exporting_status: Optional[Dict[str, str]] = None
     # Only standard COCO base models get INT8 calibration; custom fine-tuned .pt weights stay FP16/FP32
     _COCO_INT8_WHITELIST = frozenset({
         "yolo11n.pt",
@@ -113,23 +114,37 @@ class ModelPool:
                 if os.path.isdir(int8_dir):
                     return int8_dir, f"{ov_tag}-int8", ov_dev
                 try:
+                    cls._exporting_status = {
+                        "model": base_name,
+                        "format": "OpenVINO INT8",
+                        "message": f"Optimizing {base_name} to OpenVINO INT8 (one-time calibration)...",
+                    }
                     print(f"[ModelPool] Exporting COCO model {base_name} to OpenVINO INT8 (imgsz={imgsz})...")
                     exported = YOLO(resolved).export(format="openvino", imgsz=imgsz, int8=True)
                     if exported and os.path.exists(str(exported)):
                         return str(exported), f"{ov_tag}-int8", ov_dev
                 except Exception as exc:
                     print(f"[ModelPool] OpenVINO INT8 export failed for {resolved}, falling back to FP16/FP32: {exc}")
+                finally:
+                    cls._exporting_status = None
 
             ov_dir = f"{stem}_openvino_model"
             if os.path.isdir(ov_dir):
                 return ov_dir, ov_tag, ov_dev
             try:
+                cls._exporting_status = {
+                    "model": os.path.basename(resolved),
+                    "format": "OpenVINO",
+                    "message": f"Optimizing {os.path.basename(resolved)} for OpenVINO (one-time)...",
+                }
                 print(f"[ModelPool] Exporting {os.path.basename(resolved)} to OpenVINO (imgsz={imgsz})...")
                 exported = YOLO(resolved).export(format="openvino", imgsz=imgsz)
                 if exported and os.path.exists(str(exported)):
                     return str(exported), ov_tag, ov_dev
             except Exception as exc:
                 print(f"[ModelPool] OpenVINO export failed for {resolved}, falling back to PyTorch: {exc}")
+            finally:
+                cls._exporting_status = None
 
         if pref in ("auto", "onnx") and (
             importlib.util.find_spec("onnxruntime") is not None
@@ -199,6 +214,7 @@ class ModelPool:
             return {
                 "loaded_models": [h.model_name for h in cls._models.values()],
                 "runtimes": {os.path.basename(h.model_name): h.runtime_backend for h in cls._models.values()},
+                "exporting": cls._exporting_status,
                 "count": len(cls._models),
             }
 

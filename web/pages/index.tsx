@@ -3786,6 +3786,12 @@ Capabilities:
 
                   {/* Live Video Viewport (or Interactive Zone/Line Editor) */}
                   <div className="flex-1 flex flex-col items-center justify-center p-5 bg-zinc-950 overflow-y-auto relative">
+                    {(modelPoolStats as any)?.exporting?.message && (
+                      <div className="mb-3 px-3.5 py-2 rounded-full vh-liquid-glass border border-[#0A84FF]/40 text-xs text-zinc-100 flex items-center gap-2 shadow-lg">
+                        <Loader2 className="w-3.5 h-3.5 text-[#0A84FF] animate-spin shrink-0" strokeWidth={2} />
+                        <span>{(modelPoolStats as any).exporting.message}</span>
+                      </div>
+                    )}
                     {showLiveGeometryEditor ? (
                       <div className="w-full max-w-4xl">
                         <GeometryEditor
