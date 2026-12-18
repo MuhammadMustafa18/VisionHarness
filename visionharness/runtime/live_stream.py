@@ -213,6 +213,7 @@ class LiveCameraWorker:
         horizontal_only: bool = False,
         reference_id: Optional[str] = None,
         reference_threshold: Optional[float] = None,
+        pipeline: Optional[List[Dict[str, Any]]] = None,
         append: bool = False,
         rule_id: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -256,6 +257,7 @@ class LiveCameraWorker:
             "horizontal_only": bool(horizontal_only),
             "reference_id": reference_id.strip() if isinstance(reference_id, str) and reference_id.strip() else None,
             "reference_threshold": float(reference_threshold) if reference_threshold is not None else None,
+            "pipeline": [dict(s) for s in (pipeline or []) if isinstance(s, dict)],
         }
         with self.lock:
             if not append:
@@ -1197,6 +1199,8 @@ class LiveCameraWorker:
                         now_ts,
                         annotated,
                         track_ids=matched_tids,
+                        raw_frame=raw,
+                        box_xyxy=[float(v) for v in matched_boxes[0][:4]] if matched_boxes else None,
                     )
 
             # Update async YOLO inference FPS (display FPS is tracked in _display_loop)
@@ -1214,8 +1218,64 @@ class LiveCameraWorker:
         now_ts: float,
         annotated: np.ndarray,
         track_ids: Optional[List[int]] = None,
+        raw_frame: Optional[np.ndarray] = None,
+        box_xyxy: Optional[List[float]] = None,
     ) -> None:
-        """Handle optional two-stage VLM verification before committing an alert + MP4 clip."""
+        """Handle composable n8n-style event pipelines or two-stage VLM verification before committing an alert."""
+        pipeline_steps = rule.get("pipeline") or []
+        if pipeline_steps:
+            if st.get("verifying"):
+                return
+            st["verifying"] = True
+            frame_for_pipe = raw_frame.copy() if raw_frame is not None else annotated.copy()
+            ann_copy = annotated.copy()
+            box_copy = list(box_xyxy) if box_xyxy else None
+
+            def _upsert_card(card: Dict[str, Any]) -> None:
+                with self.lock:
+                    cid = card.get("id")
+                    existing = [c for c in self.dashboard_cards if c.get("id") != cid]
+                    existing.append(card)
+                    self.dashboard_cards = existing
+
+            def _pipeline_task() -> None:
+                try:
+                    from visionharness.runtime.pipeline_runner import run_event_pipeline
+
+                    passed, ctx = run_event_pipeline(
+                        pipeline_steps,
+                        frame=frame_for_pipe,
+                        box_xyxy=box_copy,
+                        rule_label=str(rule.get("label") or "Alert"),
+                        detected_classes=detected_classes,
+                        count=count,
+                        card_callback=_upsert_card,
+                    )
+                    if ctx.get("ocr_text"):
+                        self.last_ocr_text = str(ctx["ocr_text"])
+                        self.last_ocr_ts = time.time()
+                    if passed:
+                        enriched_rule = dict(rule)
+                        if ctx.get("ocr_text") and ctx["ocr_text"] not in str(enriched_rule.get("label") or ""):
+                            enriched_rule["label"] = f"{enriched_rule.get('label', 'Alert')} — [{ctx['ocr_text']}]"
+                        self._commit_rule_alert(
+                            enriched_rule,
+                            st,
+                            detected_classes,
+                            count,
+                            now_ts,
+                            ann_copy,
+                            track_ids=track_ids,
+                            vlm_reason=ctx.get("vlm_reason") or None,
+                        )
+                    else:
+                        st["last_alert_time"] = time.time() - max(0.0, float(rule.get("cooldown_sec", 15.0)) - 5.0)
+                finally:
+                    st["verifying"] = False
+
+            threading.Thread(target=_pipeline_task, daemon=True).start()
+            return
+
         verify_prompt = rule.get("verify_prompt")
         if verify_prompt:
             if st.get("verifying"):

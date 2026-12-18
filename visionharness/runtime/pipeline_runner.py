@@ -61,16 +61,17 @@ def run_event_pipeline(
         stype = str(step.get("type") or "").strip().lower()
 
         if stype == "vlm_verify":
-            from visionharness.runtime.vlm_verifier import verify_alert_with_vlm
+            from visionharness.runtime.vlm_verifier import verify_alert_frame
 
             prompt = str(step.get("prompt") or "").strip()
             if not prompt:
                 continue
             target_img = ctx["crop"] if step.get("use_crop") else ctx["frame"]
             _, jpg = cv2.imencode(".jpg", target_img, [cv2.IMWRITE_JPEG_QUALITY, 82])
-            ok, reason = verify_alert_with_vlm(jpg.tobytes(), prompt, ctx["detected_classes"])
-            ctx["vlm_reason"] = reason or ""
-            ctx["trace"].append({"step": idx, "type": stype, "passed": bool(ok), "reason": ctx["vlm_reason"]})
+            verdict = verify_alert_frame(jpg.tobytes(), prompt)
+            ok = bool(verdict.get("confirmed", True))
+            ctx["vlm_reason"] = str(verdict.get("reason") or "")
+            ctx["trace"].append({"step": idx, "type": stype, "passed": ok, "reason": ctx["vlm_reason"]})
             if not ok:
                 return False, ctx
 
