@@ -469,8 +469,19 @@ class LiveCameraWorker:
             except Exception as exc:
                 print(f"[LiveCameraWorker] Failed to hot-swap model '{target_model}': {exc}")
         with self.lock:
+            old_geom = (
+                [z.model_dump() for z in (self.spec.zones or [])] if self.spec else [],
+                [l.model_dump() for l in (self.spec.lines or [])] if self.spec else [],
+                [iz.model_dump() for iz in (getattr(self.spec, "ignore_zones", None) or [])] if self.spec else [],
+            )
+            new_geom = (
+                [z.model_dump() for z in (new_spec.zones or [])] if new_spec else [],
+                [l.model_dump() for l in (new_spec.lines or [])] if new_spec else [],
+                [iz.model_dump() for iz in (getattr(new_spec, "ignore_zones", None) or [])] if new_spec else [],
+            )
             self.spec = new_spec
-            self._setup_geometry()
+            if new_geom != old_geom:
+                self._setup_geometry()
             if (
                 self.model is not None
                 and "world" in (self._loaded_model_name or "").lower()
