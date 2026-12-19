@@ -774,7 +774,11 @@ export default function VisionHarnessApp() {
   const [liveFrameAgeSec, setLiveFrameAgeSec] = useState(0);
   const [liveDetectorClasses, setLiveDetectorClasses] = useState<string[]>(["person"]);
   const [liveDetectorConfidence, setLiveDetectorConfidence] = useState<number>(0.25);
-  const [showLiveOverlays, setShowLiveOverlays] = useState<boolean>(true);
+  const [livePreviewMode, setLivePreviewMode] = useState<"off" | "boxes" | "full">("full");
+  const [updatingLivePreviewMode, setUpdatingLivePreviewMode] = useState(false);
+  const [livePreviewModeError, setLivePreviewModeError] = useState<string | null>(null);
+  const [livePreviewSync, setLivePreviewSync] = useState(false);
+  const [updatingLivePreviewSync, setUpdatingLivePreviewSync] = useState(false);
   const [liveNvrEnabled, setLiveNvrEnabled] = useState<boolean>(false);
   const [liveInferFps, setLiveInferFps] = useState<number>(0.0);
   const [liveDetectStride, setLiveDetectStride] = useState<number>(1);
@@ -1364,6 +1368,10 @@ Capabilities:
           const t = await res.json();
           if (t.is_running) {
             setLiveFps(t.fps || 0);
+            if (["off", "boxes", "full"].includes(t.preview_overlay_mode)) {
+              setLivePreviewMode(t.preview_overlay_mode);
+            }
+            if (typeof t.preview_sync === "boolean") setLivePreviewSync(t.preview_sync);
             setLiveActiveTracks(t.active_tracks || 0);
             setLiveZoneFootfall(t.total_entered || 0);
             setLiveCurrentInside(t.current_inside || 0);
@@ -1455,7 +1463,6 @@ Capabilities:
   const pushLiveDetectorSpec = async (
     nextClasses: string[],
     nextConfidence: number,
-    nextShowOverlays: boolean = showLiveOverlays,
     clearGeometry: boolean = false
   ) => {
     const cleaned = Array.from(
@@ -1466,7 +1473,6 @@ Capabilities:
     setUpdatingClasses(true);
     setLiveDetectorClasses(cleaned);
     setLiveDetectorConfidence(clampedConf);
-    setShowLiveOverlays(nextShowOverlays);
     const baseSpec = workspaceState.spec || {};
     const updatedSpec = {
       id: baseSpec.id || `live_${activeSessionId}`,
@@ -1479,12 +1485,7 @@ Capabilities:
       tracker: baseSpec.tracker || { tracker_type: "bytetrack" },
       zones: clearGeometry ? [] : (baseSpec.zones || []),
       lines: clearGeometry ? [] : (baseSpec.lines || []),
-      output: {
-        ...(baseSpec.output || {}),
-        draw_bounding_boxes: nextShowOverlays,
-        draw_tracking_ids: nextShowOverlays,
-        draw_trails: nextShowOverlays,
-      },
+      output: baseSpec.output || {},
     };
     setWorkspaceState(prev => ({
       ...prev,
@@ -1506,6 +1507,39 @@ Capabilities:
 
   const handleUpdateDetectorClasses = (nextClasses: string[]) =>
     pushLiveDetectorSpec(nextClasses, liveDetectorConfidence);
+
+  const updateLivePreviewMode = async (mode: typeof livePreviewMode) => {
+    setUpdatingLivePreviewMode(true);
+    setLivePreviewModeError(null);
+    try {
+      const res = await apiFetch(`/api/live/${activeSessionId}/preview-overlays`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+      if (!res.ok) throw new Error(`Preview overlay update failed (${res.status})`);
+      setLivePreviewMode(mode);
+    } catch {
+      setLivePreviewModeError("Couldn’t update overlays");
+    } finally {
+      setUpdatingLivePreviewMode(false);
+    }
+  };
+
+  const updateLivePreviewSync = async () => {
+    const enabled = !livePreviewSync;
+    setUpdatingLivePreviewSync(true);
+    setLivePreviewModeError(null);
+    try {
+      const res = await apiFetch(`/api/live/${activeSessionId}/preview-sync?enabled=${enabled}`, { method: "POST" });
+      if (!res.ok) throw new Error(`Preview sync update failed (${res.status})`);
+      setLivePreviewSync(enabled);
+    } catch {
+      setLivePreviewModeError("Couldn’t update preview sync");
+    } finally {
+      setUpdatingLivePreviewSync(false);
+    }
+  };
 
   const handleNewLiveChat = () => {
     const newId = `wf_live_${Date.now()}`;
@@ -3696,20 +3730,32 @@ Capabilities:
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {livePreviewModeError && (
+                        <span role="status" className="text-xs text-red-300">{livePreviewModeError}</span>
+                      )}
+                      <select
+                        aria-label="Detection overlays"
+                        title="Choose how detections appear in the live preview"
+                        value={livePreviewMode}
+                        disabled={updatingLivePreviewMode}
+                        onChange={event => updateLivePreviewMode(event.target.value as typeof livePreviewMode)}
+                        className="h-7 px-2 rounded-full vh-liquid-glass text-zinc-200 text-xs font-medium [color-scheme:dark] disabled:opacity-60"
+                      >
+                        <option value="off">Hide boxes</option>
+                        <option value="boxes">Boxes only</option>
+                        <option value="full">Boxes + details</option>
+                      </select>
                       <button
                         type="button"
-                        onClick={() =>
-                          pushLiveDetectorSpec(liveDetectorClasses, liveDetectorConfidence, !showLiveOverlays)
-                        }
-                        title={showLiveOverlays ? "Hide bounding boxes & trails" : "Show bounding boxes & trails"}
-                        className={`h-7 px-3 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all ${
-                          !showLiveOverlays
-                            ? "bg-[#0A84FF] text-white shadow-[0_2px_10px_rgba(10,132,255,0.35)]"
-                            : "vh-liquid-glass text-zinc-200 hover:bg-white/[0.1]"
+                        aria-pressed={livePreviewSync}
+                        disabled={updatingLivePreviewSync}
+                        onClick={updateLivePreviewSync}
+                        title="Match boxes to the exact video frame analyzed by the detector. Preview speed follows detection speed."
+                        className={`h-7 px-3 rounded-full text-xs font-medium whitespace-nowrap transition-all disabled:opacity-60 ${
+                          livePreviewSync ? "bg-[#0A84FF] text-white" : "vh-liquid-glass text-zinc-200 hover:bg-white/[0.1]"
                         }`}
                       >
-                        <Eye className="w-3.5 h-3.5" strokeWidth={1.6} />
-                        <span>{showLiveOverlays ? "Hide boxes" : "Show boxes"}</span>
+                        Sync boxes
                       </button>
                       <button
                         onClick={() => setShowLiveGeometryEditor(v => !v)}
@@ -3727,7 +3773,7 @@ Capabilities:
                           type="button"
                           onClick={() => {
                             setShowLiveGeometryEditor(false);
-                            pushLiveDetectorSpec(liveDetectorClasses, liveDetectorConfidence, showLiveOverlays, true);
+                            pushLiveDetectorSpec(liveDetectorClasses, liveDetectorConfidence, true);
                           }}
                           title="Clear active zone/line from screen"
                           className="h-7 px-3 rounded-full vh-liquid-glass text-red-300 hover:text-red-200 hover:bg-red-500/20 text-xs font-medium flex items-center gap-1 transition-all"
@@ -3865,8 +3911,8 @@ Capabilities:
                             : "Offline"}
                         </span>
                         {liveHealthStatus === "online" && liveFps > 0 && (
-                          <span className="text-[11px] font-mono tabular-nums text-zinc-400">
-                            {liveFps}fps
+                          <span title="Preview frames produced per second over the last 3 seconds" className="text-[11px] font-mono tabular-nums text-zinc-400">
+                            {liveFps} fps
                           </span>
                         )}
                       </div>
@@ -4042,7 +4088,7 @@ Capabilities:
                                   Runtime
                                 </span>
                                 <span className="text-[10.5px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-white/[0.08] border border-white/[0.12] text-zinc-200">
-                                  {liveRuntimeBackend} · {liveFps.toFixed(0)} fps{liveInferFps > 0 ? ` (${liveInferFps.toFixed(0)} det)` : ""}
+                                  {liveRuntimeBackend} · {liveFps.toFixed(0)} fps{liveInferFps > 0 ? ` (${liveInferFps.toFixed(0)} det)` : liveRuntimeBackend.toLowerCase().includes("openvino") ? " (warming up…)" : ""}
                                 </span>
                               </div>
 
@@ -4201,9 +4247,8 @@ Capabilities:
                             <div className="text-2xl font-semibold font-mono tabular-nums text-zinc-100 leading-none">
                               {liveActiveTracks}
                             </div>
-                            <div className="text-[11px] text-zinc-400 flex items-center justify-between font-mono tabular-nums">
+                            <div className="text-[11px] text-zinc-400 font-mono tabular-nums">
                               <span>Unique: {liveUniqueTracks}</span>
-                              <span>{liveFps.toFixed(0)} fps</span>
                             </div>
                           </div>
 
@@ -4654,6 +4699,16 @@ Capabilities:
                               </div>
                             );
                           })}
+                        </div>
+                      )}
+                      {!msg.text && msg.sender === "bot" && isPlanning && (
+                        <div className="vh-ai-solid rounded-[18px] rounded-bl-[5px] px-3.5 py-2.5 max-w-[90%] flex items-center gap-2 text-[12.5px] text-zinc-400">
+                          <span className="flex items-center gap-1" aria-hidden="true">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#0A84FF] animate-bounce [animation-delay:-0.2s]" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#0A84FF] animate-bounce [animation-delay:-0.1s]" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#0A84FF] animate-bounce" />
+                          </span>
+                          <span>Thinking…</span>
                         </div>
                       )}
                       {(msg.text || msg.sender === "user") && (

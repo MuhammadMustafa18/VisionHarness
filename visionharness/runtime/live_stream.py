@@ -17,7 +17,9 @@ import uuid
 import datetime
 import threading
 from collections import deque
-from typing import Optional, Dict, Any, Generator, List
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Optional, Dict, Any, Generator, List, Literal
 import cv2
 import numpy as np
 import supervision as sv
@@ -66,6 +68,89 @@ def is_within_active_hours(active_hours: Optional[Dict[str, str]], now_time: Opt
     return cur >= start_t or cur <= end_t
 
 
+@lru_cache(maxsize=512)
+def _label_pixels(text: str, class_id: int) -> np.ndarray:
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    scale = 0.45
+    padding = 4
+    (width, height), baseline = cv2.getTextSize(text, font, scale, 1)
+    pixels = np.empty((height + baseline + 2 * padding, width + 2 * padding, 3), dtype=np.uint8)
+    pixels[:] = sv.ColorPalette.DEFAULT.by_idx(class_id).as_bgr()
+    cv2.putText(pixels, text, (padding, padding + height), font, scale, (255, 255, 255), 1, cv2.LINE_AA)
+    return pixels
+
+
+def _draw_detection_labels(frame: np.ndarray, detections: sv.Detections, labels: List[str]) -> None:
+    height, width = frame.shape[:2]
+    for index, (label, corner) in enumerate(zip(labels, detections.xyxy[:, :2].astype(int))):
+        class_id = int(detections.class_id[index]) if detections.class_id is not None else 0
+        pixels = _label_pixels(label, max(0, class_id))
+        label_height, label_width = pixels.shape[:2]
+        left = max(0, min(int(corner[0]), width - label_width))
+        top = max(0, min(int(corner[1]) - label_height, height - label_height))
+        visible_height = min(label_height, height - top)
+        visible_width = min(label_width, width - left)
+        frame[top : top + visible_height, left : left + visible_width] = pixels[:visible_height, :visible_width]
+
+
+PreviewOverlayMode = Literal["off", "boxes", "full"]
+PREVIEW_FPS_WINDOW_S = 3.0
+
+
+@dataclass
+class _PreviewTrackMotion:
+    box: np.ndarray
+    captured_at: float
+    velocity: Optional[np.ndarray] = None
+    horizon_s: float = 0.35
+
+
+def _update_preview_motion(
+    previous_tracks: Dict[int, _PreviewTrackMotion], detections: sv.Detections, captured_at: float
+) -> Dict[int, _PreviewTrackMotion]:
+    tracks: Dict[int, _PreviewTrackMotion] = {}
+    if detections.tracker_id is None:
+        return tracks
+
+    for tracker_id, coords in zip(detections.tracker_id, detections.xyxy):
+        track_id = int(tracker_id)
+        track = _PreviewTrackMotion(coords.astype(np.float32, copy=True), captured_at)
+        previous = previous_tracks.get(track_id)
+        if previous is not None:
+            interval = captured_at - previous.captured_at
+            if 0.02 <= interval <= 1.25:
+                velocity = (track.box - previous.box) / interval
+                if previous.velocity is not None:
+                    velocity = previous.velocity * 0.4 + velocity * 0.6
+                track.velocity = velocity
+                track.horizon_s = min(0.65, max(0.35, interval))
+        tracks[track_id] = track
+    return tracks
+
+
+def _predict_preview_detections(
+    detections: sv.Detections, tracks: Dict[int, _PreviewTrackMotion], captured_at: float, frame_at: float
+) -> sv.Detections:
+    elapsed = frame_at - captured_at
+    if elapsed <= 0.01 or detections.tracker_id is None or not tracks:
+        return detections
+
+    xyxy = detections.xyxy.astype(np.float32, copy=True)
+    for index, tracker_id in enumerate(detections.tracker_id):
+        track = tracks.get(int(tracker_id))
+        if track is None or track.velocity is None or track.captured_at != captured_at:
+            continue
+        step = track.velocity * min(elapsed, track.horizon_s)
+        predicted = xyxy[index] + step
+        if predicted[2] <= predicted[0] or predicted[3] <= predicted[1]:
+            predicted = xyxy[index] + np.tile((step[:2] + step[2:]) * 0.5, 2)
+        xyxy[index] = predicted
+    return sv.Detections(
+        xyxy=xyxy, confidence=detections.confidence, class_id=detections.class_id,
+        tracker_id=detections.tracker_id,
+    )
+
+
 class LiveCameraWorker:
     """Worker handling single live camera stream ingestion and real-time vision processing."""
 
@@ -89,20 +174,22 @@ class LiveCameraWorker:
         self.detect_stride = max(1, int(os.getenv("VISIONHARNESS_DETECT_STRIDE", "1")))
         self._stride_counter = 0
         self._last_detections: Optional[sv.Detections] = None
+        self._last_inferred_frame: Optional[np.ndarray] = None
+        self._last_inferred_seq = -1
         self._last_labels: List[str] = []
         self._last_det_ts: float = 0.0
         self._last_raw_frame_ts: float = 0.0
         self._frame_buffer: deque = deque(maxlen=60)
         self._det_history: deque = deque(maxlen=16)
         self._display_delay_s: float = max(0.0, float(os.getenv("VISIONHARNESS_DISPLAY_DELAY_S", "0.22")))
-        self._track_prev_pos: Dict[int, Tuple[float, float, float]] = {}
-        self._track_vel: Dict[int, Tuple[float, float]] = {}
-        self._synced_frame: Optional[np.ndarray] = None
-        self._synced_seq: int = 0
+        self._preview_tracks: Dict[int, _PreviewTrackMotion] = {}
         
         # Telemetry metrics
-        self.fps = 0.0
+        self._preview_frame_times: deque[float] = deque()
         self.infer_fps = 0.0
+        self._preview_timing_ms: Dict[str, float] = {}
+        self.preview_overlay_mode: Optional[PreviewOverlayMode] = None
+        self.preview_sync = False
         self.total_frames = 0
         self.active_tracks = 0
         self.total_entered = 0
@@ -135,7 +222,6 @@ class LiveCameraWorker:
         self.line_zones = []
         self.line_annotators = []
         self.box_annotator = None
-        self.label_annotator = None
         self.trace_annotator = None
         self.zone_visitor_frames = {}
         self.last_wa_alert_time = 0.0
@@ -397,7 +483,6 @@ class LiveCameraWorker:
         self._loaded_model_name = handle.model_name
         
         self.box_annotator = sv.BoxAnnotator(thickness=2)
-        self.label_annotator = sv.LabelAnnotator(text_scale=0.45, text_padding=4)
         self.trace_annotator = sv.TraceAnnotator(trace_length=30, thickness=2)
 
         self._setup_geometry()
@@ -426,12 +511,15 @@ class LiveCameraWorker:
         if frame is None:
             return False
         with self.lock:
+            received_at = time.time()
             self.last_raw_frame = frame
+            self._last_raw_frame_ts = received_at
             self._frame_seq += 1
+            self._frame_buffer.append((received_at, self._frame_seq, frame))
             self._frame_event.set()
             self._display_event.set()
             self.is_connected = True
-            self.last_frame_time = time.time()
+            self.last_frame_time = received_at
             self.health_status = "online"
         return True
 
@@ -759,6 +847,8 @@ class LiveCameraWorker:
         detections: Optional[sv.Detections],
         labels: List[str],
         cur_inside_count: int,
+        preview_timings: Optional[Dict[str, float]] = None,
+        preview_mode: Optional[PreviewOverlayMode] = None,
     ) -> np.ndarray:
         """Draw bounding boxes, labels, trails, polygons, and tripwire lines onto a frame."""
         annotated = raw.copy()
@@ -766,8 +856,15 @@ class LiveCameraWorker:
         draw_trails = getattr(out_cfg, "draw_trails", True)
         draw_boxes = getattr(out_cfg, "draw_bounding_boxes", True)
         draw_ids = getattr(out_cfg, "draw_tracking_ids", True)
+        if preview_mode is not None:
+            draw_boxes = preview_mode != "off"
+            draw_trails = draw_ids = preview_mode == "full"
 
+        lock_started = time.perf_counter() if preview_timings is not None else 0.0
         with self._render_lock:
+            if preview_timings is not None:
+                draw_started = time.perf_counter()
+                preview_timings["render_lock_wait"] = (draw_started - lock_started) * 1000
             if detections is not None and len(detections) > 0:
                 if draw_trails and self.trace_annotator and detections.tracker_id is not None:
                     try:
@@ -776,39 +873,55 @@ class LiveCameraWorker:
                         pass
                 if draw_boxes and self.box_annotator:
                     annotated = self.box_annotator.annotate(scene=annotated, detections=detections)
-                if draw_ids and self.label_annotator and labels and len(labels) == len(detections):
-                    annotated = self.label_annotator.annotate(
-                        scene=annotated, detections=detections, labels=labels
-                    )
+                if draw_ids and labels and len(labels) == len(detections):
+                    _draw_detection_labels(annotated, detections, labels)
 
             for pz, (pza_clear, pza_breach) in zip(self.polygon_zones, self.polygon_annotators):
                 pza = pza_breach if cur_inside_count > 0 else pza_clear
                 annotated = pza.annotate(scene=annotated)
             for lz, lza in zip(self.line_zones, self.line_annotators):
                 annotated = lza.annotate(frame=annotated, line_counter=lz)
+        if preview_timings is not None:
+            preview_timings["overlay_draw"] = (time.perf_counter() - draw_started) * 1000
         return annotated
 
+    def set_preview_sync(self, enabled: bool) -> None:
+        with self.lock:
+            self.preview_sync = enabled
+            self._display_event.set()
+
     def _display_loop(self):
-        """Decoupled 25-30fps display/MJPEG thread that never blocks on YOLO inference."""
-        last_t = time.time()
-        fps_smoothing = 0.85
+        """Produce smooth or detection-synced MJPEG preview frames."""
+        previous_sync = False
 
         while self.is_running:
             raw = None
-            synced = None
             cached_det = None
             cached_labels: List[str] = []
             cur_inside = 0
             det_ts = 0.0
-            # Always use the decoupled display loop + delayed frame-buffer interpolation
-            # (~0.22s buffer) so video stays smooth (~22fps) and boxes lock onto people.
             now_disp = time.time()
             target_ts = now_disp - self._display_delay_s
             frame_ts = 0.0
             det_hist: list = []
+            frame_lock_started = time.perf_counter()
             with self.lock:
+                frame_lock_wait_ms = (time.perf_counter() - frame_lock_started) * 1000
+                preview_tracks = self._preview_tracks
+                sync = self.preview_sync
+                if sync != previous_sync:
+                    self._last_displayed_seq = -1
+                    self._preview_frame_times.clear()
+                    previous_sync = sync
                 chosen = None
-                if self._display_delay_s > 0.0 and self._frame_buffer:
+                if sync:
+                    if self._last_inferred_frame is not None and self._last_inferred_seq != self._last_displayed_seq:
+                        raw = self._last_inferred_frame
+                        self._last_displayed_seq = self._last_inferred_seq
+                        cached_det = self._last_detections
+                        cached_labels = self._last_labels
+                        cur_inside = self.current_inside
+                elif self._display_delay_s > 0.0 and self._frame_buffer:
                     # Pick the newest buffered frame captured at or before target_ts
                     for ts_f, seq_f, frm_f in self._frame_buffer:
                         if ts_f <= target_ts:
@@ -820,7 +933,7 @@ class LiveCameraWorker:
                         chosen = self._frame_buffer[0]
                     if chosen is not None and chosen[1] != self._last_displayed_seq:
                         frame_ts, seq_f, frm_f = chosen
-                        raw = frm_f.copy()
+                        raw = frm_f
                         self._last_displayed_seq = seq_f
                         det_hist = list(self._det_history)
                         cached_det = self._last_detections
@@ -828,7 +941,7 @@ class LiveCameraWorker:
                         cur_inside = self.current_inside
                         det_ts = self._last_det_ts
                 elif self.last_raw_frame is not None and self._frame_seq != self._last_displayed_seq:
-                    raw = self.last_raw_frame.copy()
+                    raw = self.last_raw_frame
                     frame_ts = self._last_raw_frame_ts
                     self._last_displayed_seq = self._frame_seq
                     cached_det = self._last_detections
@@ -836,9 +949,9 @@ class LiveCameraWorker:
                     cur_inside = self.current_inside
                     det_ts = self._last_det_ts
 
-            if synced is not None:
-                annotated = synced
-            elif raw is not None:
+            selection_finished = time.perf_counter()
+            preview_timings = {"frame_lock_wait": frame_lock_wait_ms}
+            if raw is not None:
                 interpolated = False
                 if det_hist and frame_ts > 0.0:
                     prev_entry = None
@@ -889,42 +1002,37 @@ class LiveCameraWorker:
                         cur_inside = ins1
                         interpolated = True
 
-                if not interpolated and cached_det is not None and len(cached_det) > 0 and det_ts > 0 and cached_det.tracker_id is not None:
-                    ref_t = frame_ts if frame_ts > 0.0 else time.time()
-                    dt_extrap = min(0.35, max(0.0, ref_t - det_ts))
-                    if dt_extrap > 0.01 and self._track_vel:
-                        shifted = cached_det.xyxy.copy()
-                        for idx_v, tid_v in enumerate(cached_det.tracker_id):
-                            vel = self._track_vel.get(int(tid_v))
-                            if vel:
-                                dx = vel[0] * dt_extrap
-                                dy = vel[1] * dt_extrap
-                                shifted[idx_v, 0] += dx
-                                shifted[idx_v, 1] += dy
-                                shifted[idx_v, 2] += dx
-                                shifted[idx_v, 3] += dy
-                        cached_det = sv.Detections(
-                            xyxy=shifted,
-                            confidence=cached_det.confidence,
-                            class_id=cached_det.class_id,
-                            tracker_id=cached_det.tracker_id,
-                        )
-                annotated = self._render_overlays(raw, cached_det, cached_labels, cur_inside)
+                if not sync and not interpolated and cached_det is not None and det_ts > 0.0:
+                    cached_det = _predict_preview_detections(cached_det, preview_tracks, det_ts, frame_ts)
+                preview_timings["overlay_prepare"] = (time.perf_counter() - selection_finished) * 1000
+                annotated = self._render_overlays(
+                    raw, cached_det, cached_labels, cur_inside, preview_timings, self.preview_overlay_mode
+                )
             else:
                 self._display_event.wait(timeout=0.05)
                 self._display_event.clear()
                 continue
             now = time.time()
-            instant_fps = 1.0 / (now - last_t) if (now - last_t) > 0 else 30.0
-            last_t = now
-            self.fps = round(self.fps * fps_smoothing + instant_fps * (1.0 - fps_smoothing), 1)
-            self.total_frames += 1
-
-            _, jpeg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 68])
+            encode_started = time.perf_counter()
+            encoded, jpeg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 68])
+            if not encoded:
+                continue
             jpeg_bytes = jpeg.tobytes()
+            preview_timings["jpeg_encode"] = (time.perf_counter() - encode_started) * 1000
             with self.lock:
+                if sync != self.preview_sync:
+                    continue
+                for stage, elapsed_ms in preview_timings.items():
+                    previous_ms = self._preview_timing_ms.get(stage, elapsed_ms)
+                    self._preview_timing_ms[stage] = previous_ms * 0.85 + elapsed_ms * 0.15
                 self.last_annotated_frame = annotated
                 self.last_jpeg_bytes = jpeg_bytes
+                self.total_frames += 1
+                completed_at = time.monotonic()
+                self._preview_frame_times.append(completed_at)
+                cutoff = completed_at - PREVIEW_FPS_WINDOW_S
+                while self._preview_frame_times[0] <= cutoff:
+                    self._preview_frame_times.popleft()
                 if (now - self._last_ring_sample_time) >= 0.18:
                     self._clip_ring.append((now, jpeg_bytes))
                     self._last_ring_sample_time = now
@@ -937,11 +1045,13 @@ class LiveCameraWorker:
         while self.is_running:
             raw = None
             raw_ts = 0.0
+            raw_seq = -1
             with self.lock:
                 if self.last_raw_frame is not None and self._frame_seq != self._last_processed_seq:
                     raw = self.last_raw_frame.copy()
                     raw_ts = self._last_raw_frame_ts
-                    self._last_processed_seq = self._frame_seq
+                    raw_seq = self._frame_seq
+                    self._last_processed_seq = raw_seq
 
             if raw is None:
                 self._frame_event.wait(timeout=0.05)
@@ -1096,42 +1206,31 @@ class LiveCameraWorker:
                     else:
                         labels.append(cls_name)
 
-            # Render annotated frame only when alert rules need snapshots
-            need_sync = False
-            annotated = self._render_overlays(raw, detections, labels, cur_inside_count) if self.alert_rules else raw
-
-            now_vel = time.time()
-            if detections.tracker_id is not None and len(detections) > 0:
-                for idx_v, tid_v in enumerate(detections.tracker_id):
-                    tid_int_v = int(tid_v)
-                    bx1, by1, bx2, by2 = [float(v) for v in detections.xyxy[idx_v][:4]]
-                    cx, cy = (bx1 + bx2) * 0.5, (by1 + by2) * 0.5
-                    prev_p = self._track_prev_pos.get(tid_int_v)
-                    if prev_p is not None:
-                        dt_v = now_vel - prev_p[2]
-                        if 0.02 <= dt_v <= 1.0:
-                            vx = (cx - prev_p[0]) / dt_v
-                            vy = (cy - prev_p[1]) / dt_v
-                            old_v = self._track_vel.get(tid_int_v, (vx, vy))
-                            self._track_vel[tid_int_v] = (
-                                old_v[0] * 0.4 + vx * 0.6,
-                                old_v[1] * 0.4 + vy * 0.6,
-                            )
-                    self._track_prev_pos[tid_int_v] = (cx, cy, now_vel)
+            captured_at = raw_ts if raw_ts > 0.0 else time.time()
+            preview_tracks = _update_preview_motion(self._preview_tracks, detections, captured_at)
 
             with self.lock:
+                self._last_inferred_frame = raw
+                self._last_inferred_seq = raw_seq
                 self._last_detections = detections
                 self._last_labels = labels
-                self._last_det_ts = raw_ts if raw_ts > 0.0 else time.time()
+                self._last_det_ts = captured_at
+                self._preview_tracks = preview_tracks
                 self._det_history.append((self._last_det_ts, detections, list(labels), self.current_inside))
-                if need_sync:
-                    self._synced_frame = annotated
-                    self._synced_seq += 1
+                if self.preview_sync:
                     self._display_event.set()
 
             # Multi-rule real-time evaluation (per-zone binding, per-track dwell time, VLM verify, MP4 clip)
             with self.lock:
                 rules_snapshot = list(self.alert_rules)
+            alert_frame = None
+
+            def get_alert_frame() -> np.ndarray:
+                nonlocal alert_frame
+                if alert_frame is None:
+                    alert_frame = self._render_overlays(raw, detections, labels, cur_inside_count)
+                return alert_frame
+
             now_ts = time.time()
             for rule in rules_snapshot:
                 if not rule or not rule.get("classes"):
@@ -1154,7 +1253,7 @@ class LiveCameraWorker:
                     )
                     if crossed and (now_ts - st["last_alert_time"]) >= rule.get("cooldown_sec", 15.0):
                         crossing_count = (delta_in if lt == "in" else delta_out if lt == "out" else (delta_in + delta_out))
-                        self._trigger_rule_alert(rule, st, rule["classes"], max(1, crossing_count), now_ts, annotated, track_ids=[])
+                        self._trigger_rule_alert(rule, st, rule["classes"], max(1, crossing_count), now_ts, get_alert_frame(), track_ids=[])
                     continue
 
                 if not self.model:
@@ -1277,7 +1376,7 @@ class LiveCameraWorker:
                             sorted(set(matched)),
                             len(qualifying_tids),
                             now_ts,
-                            annotated,
+                            get_alert_frame(),
                             track_ids=qualifying_tids,
                         )
                     continue
@@ -1333,7 +1432,7 @@ class LiveCameraWorker:
                         alert_classes,
                         len(matched),
                         now_ts,
-                        annotated,
+                        get_alert_frame(),
                         track_ids=matched_tids,
                         raw_frame=raw,
                         box_xyxy=[float(v) for v in matched_boxes[0][:4]] if matched_boxes else None,
@@ -1482,7 +1581,8 @@ class LiveCameraWorker:
 
         if rule.get("record_clip", True):
             with self.lock:
-                pre_frames = list(self._clip_ring)
+                cutoff = now_ts - 7.2
+                pre_frames = [sample for sample in self._clip_ring if sample[0] >= cutoff]
             threading.Thread(
                 target=self._record_alert_clip,
                 args=(event["id"], ts_ms, pre_frames),
@@ -1497,39 +1597,47 @@ class LiveCameraWorker:
     def _record_alert_clip(self, alert_id: str, ts_ms: int, pre_frames: list, post_sec: float = 7.0) -> None:
         """Collect ~7s of post-event frames and encode a pre+post MP4 clip for the alert."""
         try:
-            frames_jpegs = [jb for _, jb in pre_frames]
+            frames = list(pre_frames)
             end_t = time.time() + post_sec
-            last_jb = frames_jpegs[-1] if frames_jpegs else None
+            last_jb = frames[-1][1] if frames else None
             while self.is_running and time.time() < end_t:
                 jb = self.get_latest_jpeg()
                 if jb and jb is not last_jb:
-                    frames_jpegs.append(jb)
+                    frames.append((time.time(), jb))
                     last_jb = jb
                 time.sleep(0.18)
 
-            if len(frames_jpegs) < 3:
+            if len(frames) < 3:
                 return
 
-            first = cv2.imdecode(np.frombuffer(frames_jpegs[0], dtype=np.uint8), cv2.IMREAD_COLOR)
+            first = cv2.imdecode(np.frombuffer(frames[0][1], dtype=np.uint8), cv2.IMREAD_COLOR)
             if first is None:
                 return
             h, w = first.shape[:2]
             clip_name = f"clip_{self.session_id}_{ts_ms}.mp4"
             clip_path = os.path.join(ALERTS_DIR, clip_name)
+            clip_fps = 5.5
             fourcc = cv2.VideoWriter_fourcc(*"avc1")
-            writer = cv2.VideoWriter(clip_path, fourcc, 5.5, (w, h))
+            writer = cv2.VideoWriter(clip_path, fourcc, clip_fps, (w, h))
             if not writer.isOpened():
                 fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-                writer = cv2.VideoWriter(clip_path, fourcc, 5.5, (w, h))
+                writer = cv2.VideoWriter(clip_path, fourcc, clip_fps, (w, h))
             if not writer.isOpened():
                 return
 
-            for jb in frames_jpegs:
+            written_frames = 0
+            for index, (_, jb) in enumerate(frames):
+                next_ts = frames[index + 1][0] if index + 1 < len(frames) else min(end_t, time.time())
+                until_frame = round((next_ts - frames[0][0]) * clip_fps)
+                if until_frame <= written_frames:
+                    continue
                 img = cv2.imdecode(np.frombuffer(jb, dtype=np.uint8), cv2.IMREAD_COLOR)
                 if img is not None:
                     if img.shape[:2] != (h, w):
                         img = cv2.resize(img, (w, h))
-                    writer.write(img)
+                    while written_frames < until_frame:
+                        writer.write(img)
+                        written_frames += 1
             writer.release()
 
             if os.path.exists(clip_path) and os.path.getsize(clip_path) > 1024:
@@ -1542,12 +1650,14 @@ class LiveCameraWorker:
 
     def _render_hud(self, frame: np.ndarray):
         """Draws top-left telemetry HUD card."""
+        with self.lock:
+            preview_fps = self._preview_fps()
         hud_lines = [
             ("Live Footfall", str(self.total_entered), (46, 213, 115)),
             ("Current In Zone", str(self.current_inside), (56, 189, 248)),
             ("Peak Occupancy", str(self.peak_occupancy), (255, 177, 66)),
             ("Active Tracks", str(self.active_tracks), (200, 205, 215)),
-            ("Live FPS", f"{self.fps}", (160, 170, 185)),
+            ("Preview FPS", f"{preview_fps}", (160, 170, 185)),
         ]
         if self.line_zones or (self.in_count + self.out_count) > 0:
             hud_lines.append(("Line In / Out", f"{self.in_count} / {self.out_count}", (52, 211, 153)))
@@ -1591,8 +1701,20 @@ class LiveCameraWorker:
             self.last_ocr_ts = time.time()
         return res
 
+    def _preview_fps(self) -> float:
+        cutoff = time.monotonic() - PREVIEW_FPS_WINDOW_S
+        frames = sum(completed_at > cutoff for completed_at in self._preview_frame_times)
+        return round(frames / PREVIEW_FPS_WINDOW_S, 1)
+
     def get_telemetry(self) -> Dict[str, Any]:
         with self.lock:
+            preview_overlay_mode = self.preview_overlay_mode
+            if preview_overlay_mode is None:
+                output = self.spec.output
+                if output.draw_tracking_ids or output.draw_trails:
+                    preview_overlay_mode = "full"
+                else:
+                    preview_overlay_mode = "boxes" if output.draw_bounding_boxes else "off"
             return {
                 "session_id": self.session_id,
                 "camera_label": (self.spec.name if self.spec and self.spec.name else self.stream_url),
@@ -1601,8 +1723,11 @@ class LiveCameraWorker:
                 "is_running": self.is_running,
                 "health_status": self.health_status,
                 "last_frame_age_sec": round(max(0.0, time.time() - self.last_frame_time), 1),
-                "fps": self.fps,
+                "fps": self._preview_fps(),
                 "infer_fps": self.infer_fps,
+                "preview_overlay_mode": preview_overlay_mode,
+                "preview_sync": self.preview_sync,
+                "preview_timing_ms": {stage: round(ms, 2) for stage, ms in self._preview_timing_ms.items()},
                 "detect_stride": self.detect_stride,
                 "live_imgsz": self.live_imgsz,
                 "runtime_backend": self._model_handle.runtime_backend if self._model_handle else "pytorch",

@@ -35,7 +35,7 @@ from visionharness.core.spec import (
     WorkflowOutputConfig,
 )
 from visionharness.runtime.engine import VisionRuntime, VideoSource
-from visionharness.runtime.live_stream import LiveCameraWorker, LiveStreamRegistry
+from visionharness.runtime.live_stream import LiveCameraWorker, LiveStreamRegistry, PreviewOverlayMode
 from visionharness.core.session_store import SessionStore, ChatMessage, SessionMetadata
 from visionharness.core.alert_store import list_alerts, clear_alerts
 from visionharness.core.live_state import remove_live_stream_state, load_all_live_states
@@ -812,6 +812,28 @@ def get_live_telemetry(session_id: str):
     if not worker:
         return {"status": "offline", "fps": 0, "active_tracks": 0, "total_entered": 0, "current_inside": 0}
     return worker.get_telemetry()
+
+
+class LivePreviewOverlayRequest(BaseModel):
+    mode: PreviewOverlayMode
+
+
+@app.post("/api/live/{session_id}/preview-overlays")
+def update_live_preview_overlays(session_id: str, request: LivePreviewOverlayRequest):
+    worker = LiveStreamRegistry.get(session_id)
+    if not worker:
+        raise HTTPException(status_code=404, detail="Live stream not found.")
+    worker.preview_overlay_mode = request.mode
+    return {"mode": request.mode}
+
+
+@app.post("/api/live/{session_id}/preview-sync")
+def update_live_preview_sync(session_id: str, enabled: bool):
+    worker = LiveStreamRegistry.get(session_id)
+    if not worker:
+        raise HTTPException(status_code=404, detail="Live stream not found.")
+    worker.set_preview_sync(enabled)
+    return {"enabled": enabled}
 
 
 @app.post("/api/live/{session_id}/update-spec")
