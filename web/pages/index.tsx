@@ -783,6 +783,8 @@ export default function VisionHarnessApp() {
   const [liveInferFps, setLiveInferFps] = useState<number>(0.0);
   const [liveDetectStride, setLiveDetectStride] = useState<number>(1);
   const [liveImgsz, setLiveImgsz] = useState<number>(640);
+  const [pendingLiveImgsz, setPendingLiveImgsz] = useState<number | null>(null);
+  const [liveImgszError, setLiveImgszError] = useState<string | null>(null);
   const [liveRuntimeBackend, setLiveRuntimeBackend] = useState<string>("pytorch");
   const isDraggingConfidenceRef = useRef(false);
   const [showClassDropdown, setShowClassDropdown] = useState(false);
@@ -4136,17 +4138,24 @@ Capabilities:
                                     <button
                                       key={sz}
                                       type="button"
+                                      disabled={pendingLiveImgsz !== null || liveImgsz === sz}
                                       onClick={async () => {
                                         if (!activeSessionId) return;
-                                        setLiveImgsz(sz);
+                                        setPendingLiveImgsz(sz);
+                                        setLiveImgszError(null);
                                         try {
-                                          await apiFetch(`/api/live/${activeSessionId}/perf`, {
+                                          const res = await apiFetch(`/api/live/${activeSessionId}/perf`, {
                                             method: "POST",
                                             headers: { "Content-Type": "application/json" },
                                             body: JSON.stringify({ imgsz: sz }),
                                           });
-                                        } catch {
-                                          // ignore transient error
+                                          const data = await res.json();
+                                          if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Couldn’t change input size");
+                                          setLiveImgsz(data.live_imgsz);
+                                        } catch (err) {
+                                          setLiveImgszError(err instanceof Error ? err.message : "Couldn’t change input size");
+                                        } finally {
+                                          setPendingLiveImgsz(null);
                                         }
                                       }}
                                       className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-mono transition-colors ${
@@ -4156,10 +4165,11 @@ Capabilities:
                                       }`}
                                       title={`Set YOLO imgsz to ${sz}x${sz}`}
                                     >
-                                      {sz}
+                                      {sz === pendingLiveImgsz ? `${sz}…` : sz}
                                     </button>
                                   ))}
                                 </div>
+                                {liveImgszError && <div role="status" className="text-[10.5px] text-red-300">{liveImgszError}</div>}
                               </div>
                             </div>
                           </div>
@@ -4794,6 +4804,33 @@ Capabilities:
                     <textarea
                       value={prompt}
                       onChange={e => setPrompt(e.target.value)}
+                      onPaste={async e => {
+                        const items = e.clipboardData?.items;
+                        if (!items) return;
+                        const imgItem = Array.from(items).find(it => it.type.startsWith("image/"));
+                        if (!imgItem) return;
+                        const f = imgItem.getAsFile();
+                        if (!f) return;
+                        e.preventDefault();
+                        try {
+                          const fd = new FormData();
+                          const ext = (f.type.split("/")[1] || "png").replace("jpeg", "jpg");
+                          const pasteName = `screenshot_${Date.now()}.${ext}`;
+                          fd.append("file", f, pasteName);
+                          fd.append("name", pasteName.replace(/\.[^.]+$/, ""));
+                          fd.append("mode", "appearance");
+                          const res = await apiFetch("/api/references/upload", { method: "POST", body: fd });
+                          if (res.ok) {
+                            const data = await res.json();
+                            const r = data.reference;
+                            if (r?.ref_id) {
+                              setPrompt(prev =>
+                                `${prev ? prev + " " : ""}[Reference photo: ref_id=${r.ref_id}, mode=${r.mode}] `.trimStart()
+                              );
+                            }
+                          }
+                        } catch {}
+                      }}
                       onKeyDown={e => {
                         if (e.key === "Enter" && !e.shiftKey) {
                           e.preventDefault();
