@@ -90,6 +90,10 @@ class LiveCameraWorker:
         self._last_detections: Optional[sv.Detections] = None
         self._last_labels: List[str] = []
         self._last_det_ts: float = 0.0
+        self._last_raw_frame_ts: float = 0.0
+        self._frame_buffer: deque = deque(maxlen=60)
+        self._det_history: deque = deque(maxlen=16)
+        self._display_delay_s: float = max(0.0, float(os.getenv("VISIONHARNESS_DISPLAY_DELAY_S", "0.22")))
         self._track_prev_pos: Dict[int, Tuple[float, float, float]] = {}
         self._track_vel: Dict[int, Tuple[float, float]] = {}
         self._synced_frame: Optional[np.ndarray] = None
@@ -635,12 +639,15 @@ class LiveCameraWorker:
             consecutive_failures = 0
             recovered = self._offline_notified
             with self.lock:
+                now_cap = time.time()
                 self.last_raw_frame = frame
+                self._last_raw_frame_ts = now_cap
                 self._frame_seq += 1
+                self._frame_buffer.append((now_cap, self._frame_seq, frame))
                 self._frame_event.set()
                 self._display_event.set()
                 self.is_connected = True
-                self.last_frame_time = time.time()
+                self.last_frame_time = now_cap
                 self.health_status = "online"
                 self._offline_notified = False
             if recovered:
@@ -788,15 +795,36 @@ class LiveCameraWorker:
             cached_labels: List[str] = []
             cur_inside = 0
             det_ts = 0.0
-            # Always use the decoupled display loop + velocity extrapolation so video stays smooth (~22fps)
-            sync_mode = False
+            # Always use the decoupled display loop + delayed frame-buffer interpolation
+            # (~0.22s buffer) so video stays smooth (~22fps) and boxes lock onto people.
+            now_disp = time.time()
+            target_ts = now_disp - self._display_delay_s
+            frame_ts = 0.0
+            det_hist: list = []
             with self.lock:
-                if sync_mode:
-                    if self._synced_frame is not None and self._synced_seq != self._last_displayed_seq:
-                        synced = self._synced_frame
-                        self._last_displayed_seq = self._synced_seq
+                chosen = None
+                if self._display_delay_s > 0.0 and self._frame_buffer:
+                    # Pick the newest buffered frame captured at or before target_ts
+                    for ts_f, seq_f, frm_f in self._frame_buffer:
+                        if ts_f <= target_ts:
+                            chosen = (ts_f, seq_f, frm_f)
+                        else:
+                            break
+                    if chosen is None:
+                        # Buffer still warming up: show oldest available frame
+                        chosen = self._frame_buffer[0]
+                    if chosen is not None and chosen[1] != self._last_displayed_seq:
+                        frame_ts, seq_f, frm_f = chosen
+                        raw = frm_f.copy()
+                        self._last_displayed_seq = seq_f
+                        det_hist = list(self._det_history)
+                        cached_det = self._last_detections
+                        cached_labels = list(self._last_labels)
+                        cur_inside = self.current_inside
+                        det_ts = self._last_det_ts
                 elif self.last_raw_frame is not None and self._frame_seq != self._last_displayed_seq:
                     raw = self.last_raw_frame.copy()
+                    frame_ts = self._last_raw_frame_ts
                     self._last_displayed_seq = self._frame_seq
                     cached_det = self._last_detections
                     cached_labels = list(self._last_labels)
@@ -806,8 +834,59 @@ class LiveCameraWorker:
             if synced is not None:
                 annotated = synced
             elif raw is not None:
-                if cached_det is not None and len(cached_det) > 0 and det_ts > 0 and cached_det.tracker_id is not None:
-                    dt_extrap = min(0.35, max(0.0, time.time() - det_ts))
+                interpolated = False
+                if det_hist and frame_ts > 0.0:
+                    prev_entry = None
+                    next_entry = None
+                    for entry in det_hist:
+                        if entry[0] <= frame_ts:
+                            prev_entry = entry
+                        else:
+                            next_entry = entry
+                            break
+                    if prev_entry is not None and next_entry is not None:
+                        t0, d0, l0, ins0 = prev_entry
+                        t1, d1, l1, ins1 = next_entry
+                        span = t1 - t0
+                        if span > 0.001 and d0 is not None and len(d0) > 0:
+                            alpha = min(1.0, max(0.0, (frame_ts - t0) / span))
+                            next_map = {}
+                            if d1 is not None and len(d1) > 0 and d1.tracker_id is not None:
+                                for j, tid_n in enumerate(d1.tracker_id):
+                                    next_map[int(tid_n)] = d1.xyxy[j]
+                            if d0.tracker_id is not None and next_map:
+                                interp_xyxy = d0.xyxy.copy()
+                                for i, tid_p in enumerate(d0.tracker_id):
+                                    nxt = next_map.get(int(tid_p))
+                                    if nxt is not None:
+                                        interp_xyxy[i] = (1.0 - alpha) * d0.xyxy[i] + alpha * nxt
+                                cached_det = sv.Detections(
+                                    xyxy=interp_xyxy,
+                                    confidence=d0.confidence,
+                                    class_id=d0.class_id,
+                                    tracker_id=d0.tracker_id,
+                                )
+                            else:
+                                cached_det = d0
+                            cached_labels = list(l0)
+                            cur_inside = ins0
+                            interpolated = True
+                    elif prev_entry is not None:
+                        t0, d0, l0, ins0 = prev_entry
+                        cached_det = d0
+                        cached_labels = list(l0)
+                        cur_inside = ins0
+                        det_ts = t0
+                    elif next_entry is not None:
+                        _, d1, l1, ins1 = next_entry
+                        cached_det = d1
+                        cached_labels = list(l1)
+                        cur_inside = ins1
+                        interpolated = True
+
+                if not interpolated and cached_det is not None and len(cached_det) > 0 and det_ts > 0 and cached_det.tracker_id is not None:
+                    ref_t = frame_ts if frame_ts > 0.0 else time.time()
+                    dt_extrap = min(0.35, max(0.0, ref_t - det_ts))
                     if dt_extrap > 0.01 and self._track_vel:
                         shifted = cached_det.xyxy.copy()
                         for idx_v, tid_v in enumerate(cached_det.tracker_id):
@@ -852,9 +931,11 @@ class LiveCameraWorker:
 
         while self.is_running:
             raw = None
+            raw_ts = 0.0
             with self.lock:
                 if self.last_raw_frame is not None and self._frame_seq != self._last_processed_seq:
                     raw = self.last_raw_frame.copy()
+                    raw_ts = self._last_raw_frame_ts
                     self._last_processed_seq = self._frame_seq
 
             if raw is None:
@@ -1036,7 +1117,8 @@ class LiveCameraWorker:
             with self.lock:
                 self._last_detections = detections
                 self._last_labels = labels
-                self._last_det_ts = time.time()
+                self._last_det_ts = raw_ts if raw_ts > 0.0 else time.time()
+                self._det_history.append((self._last_det_ts, detections, list(labels), self.current_inside))
                 if need_sync:
                     self._synced_frame = annotated
                     self._synced_seq += 1
