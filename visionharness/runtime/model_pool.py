@@ -8,8 +8,13 @@ lock so Ultralytics tracker/predict calls stay thread-safe.
 
 import importlib.util
 import os
+import shutil
+import tempfile
 import threading
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+import yaml
 from ultralytics import YOLO
 
 
@@ -23,12 +28,15 @@ class SharedModelHandle:
         model: YOLO,
         runtime_backend: str = "pytorch",
         infer_device: Optional[str] = None,
+        fixed_imgsz: Optional[int] = None,
     ) -> None:
         self.key = key
         self.model_name = model_name
         self.model = model
         self.runtime_backend = runtime_backend
         self.infer_device = infer_device
+        self.fixed_imgsz = fixed_imgsz
+        self.is_ready = False
         self.infer_lock = threading.Lock()
 
 
@@ -37,6 +45,7 @@ class ModelPool:
 
     _lock = threading.Lock()
     _models: Dict[str, SharedModelHandle] = {}
+    _load_locks: Dict[str, threading.Lock] = {}
     _exporting_status: Optional[Dict[str, str]] = None
     # Only standard COCO base models get INT8 calibration; custom fine-tuned .pt weights stay FP16/FP32
     _COCO_INT8_WHITELIST = frozenset({
@@ -50,7 +59,7 @@ class ModelPool:
 
     @classmethod
     def _make_key(cls, model_name: str, classes: Optional[List[str]] = None) -> str:
-        norm = os.path.normpath(model_name).lower()
+        norm = os.path.normcase(os.path.abspath(model_name))
         if "world" in norm and classes:
             cls_sig = ",".join(sorted(str(c).strip().lower() for c in classes if str(c).strip()))
             return f"{norm}::world::{cls_sig}"
@@ -74,7 +83,43 @@ class ModelPool:
         return "openvino", None
 
     @classmethod
-    def _resolve_accelerated_model(cls, resolved: str) -> Tuple[str, str, Optional[str]]:
+    def _fixed_input_size(cls, artifact: str) -> Optional[int]:
+        path = Path(artifact)
+        try:
+            if path.is_dir() and path.name.endswith("_openvino_model"):
+                metadata = yaml.safe_load((path / "metadata.yaml").read_text(encoding="utf-8")) or {}
+                if not (metadata.get("args") or {}).get("dynamic", False):
+                    size = metadata.get("imgsz")
+                    if isinstance(size, (list, tuple)) and len(size) == 2:
+                        return max(int(dimension) for dimension in size)
+            if path.suffix.lower() == ".onnx" and importlib.util.find_spec("onnx") is not None:
+                import onnx
+
+                graph = onnx.load(str(path), load_external_data=False).graph
+                shape = graph.input[0].type.tensor_type.shape.dim
+                if len(shape) == 4 and all(dimension.dim_value > 0 for dimension in shape[-2:]):
+                    return max(dimension.dim_value for dimension in shape[-2:])
+        except Exception:
+            return None
+        return None
+
+    @staticmethod
+    def _export_variant(weights: str, destination: Path, format_name: str, imgsz: int, **kwargs) -> str:
+        source = Path(weights)
+        if not source.is_file():
+            source = Path(YOLO(weights).ckpt_path)
+
+        with tempfile.TemporaryDirectory(prefix=".vh-export-", dir=destination.parent) as temporary:
+            staged_weights = Path(temporary) / source.name
+            shutil.copyfile(source, staged_weights)
+            exported = Path(YOLO(str(staged_weights)).export(format=format_name, imgsz=imgsz, dynamic=False, **kwargs))
+            if not exported.exists():
+                raise FileNotFoundError(f"Export did not produce {exported}")
+            exported.replace(destination)
+        return str(destination)
+
+    @classmethod
+    def _resolve_accelerated_model(cls, resolved: str, imgsz: int) -> Tuple[str, str, Optional[str]]:
         """Auto-select and cache OpenVINO (Intel GPU/CPU) or ONNX Runtime exports when installed."""
         lower = resolved.lower()
         if lower.endswith("_openvino_model") or os.path.isdir(resolved):
@@ -98,7 +143,6 @@ class ModelPool:
         except Exception:
             pass
 
-        imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "480"))
         stem = resolved[:-3]
 
         if pref in ("auto", "openvino") and importlib.util.find_spec("openvino") is not None:
@@ -111,36 +155,38 @@ class ModelPool:
             )
             if allow_int8:
                 int8_dir = f"{stem}_int8_openvino_model"
-                if os.path.isdir(int8_dir):
-                    return int8_dir, f"{ov_tag}-int8", ov_dev
+                int8_variant = Path(f"{stem}_{imgsz}_int8_openvino_model")
+                for candidate in (str(int8_variant), int8_dir):
+                    if cls._fixed_input_size(candidate) == imgsz:
+                        return candidate, f"{ov_tag}-int8", ov_dev
                 try:
                     cls._exporting_status = {
                         "model": base_name,
                         "format": "OpenVINO INT8",
-                        "message": f"Optimizing {base_name} to OpenVINO INT8 (one-time calibration)...",
+                        "message": f"Optimizing {base_name} at {imgsz}px (one-time INT8 calibration)...",
                     }
                     print(f"[ModelPool] Exporting COCO model {base_name} to OpenVINO INT8 (imgsz={imgsz})...")
-                    exported = YOLO(resolved).export(format="openvino", imgsz=imgsz, int8=True)
-                    if exported and os.path.exists(str(exported)):
-                        return str(exported), f"{ov_tag}-int8", ov_dev
+                    exported = cls._export_variant(resolved, int8_variant, "openvino", imgsz, int8=True)
+                    return exported, f"{ov_tag}-int8", ov_dev
                 except Exception as exc:
                     print(f"[ModelPool] OpenVINO INT8 export failed for {resolved}, falling back to FP16/FP32: {exc}")
                 finally:
                     cls._exporting_status = None
 
             ov_dir = f"{stem}_openvino_model"
-            if os.path.isdir(ov_dir):
-                return ov_dir, ov_tag, ov_dev
+            ov_variant = Path(f"{stem}_{imgsz}_openvino_model")
+            for candidate in (str(ov_variant), ov_dir):
+                if cls._fixed_input_size(candidate) == imgsz:
+                    return candidate, ov_tag, ov_dev
             try:
                 cls._exporting_status = {
                     "model": os.path.basename(resolved),
                     "format": "OpenVINO",
-                    "message": f"Optimizing {os.path.basename(resolved)} for OpenVINO (one-time)...",
+                    "message": f"Optimizing {os.path.basename(resolved)} at {imgsz}px for OpenVINO (one-time)...",
                 }
                 print(f"[ModelPool] Exporting {os.path.basename(resolved)} to OpenVINO (imgsz={imgsz})...")
-                exported = YOLO(resolved).export(format="openvino", imgsz=imgsz)
-                if exported and os.path.exists(str(exported)):
-                    return str(exported), ov_tag, ov_dev
+                exported = cls._export_variant(resolved, ov_variant, "openvino", imgsz)
+                return exported, ov_tag, ov_dev
             except Exception as exc:
                 print(f"[ModelPool] OpenVINO export failed for {resolved}, falling back to PyTorch: {exc}")
             finally:
@@ -151,13 +197,14 @@ class ModelPool:
             or importlib.util.find_spec("onnxruntime_gpu") is not None
         ):
             onnx_path = f"{stem}.onnx"
-            if os.path.isfile(onnx_path):
-                return onnx_path, "onnx", None
+            onnx_variant = Path(f"{stem}_{imgsz}.onnx")
+            for candidate in (str(onnx_variant), onnx_path):
+                if cls._fixed_input_size(candidate) == imgsz:
+                    return candidate, "onnx", None
             try:
                 print(f"[ModelPool] Exporting {os.path.basename(resolved)} to ONNX (imgsz={imgsz})...")
-                exported = YOLO(resolved).export(format="onnx", imgsz=imgsz)
-                if exported and os.path.exists(str(exported)):
-                    return str(exported), "onnx", None
+                exported = cls._export_variant(resolved, onnx_variant, "onnx", imgsz)
+                return exported, "onnx", None
             except Exception as exc:
                 print(f"[ModelPool] ONNX export failed for {resolved}, falling back to PyTorch: {exc}")
 
@@ -168,6 +215,7 @@ class ModelPool:
         cls,
         model_name: str,
         classes: Optional[List[str]] = None,
+        imgsz: Optional[int] = None,
     ) -> SharedModelHandle:
         """Return a shared `SharedModelHandle` for `model_name`, loading it once on first request."""
         resolved = model_name or "yolo11n.pt"
@@ -179,34 +227,44 @@ class ModelPool:
             if os.path.exists(cached_candidate):
                 resolved = cached_candidate
 
-        key = cls._make_key(resolved, classes)
+        imgsz = imgsz or int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "480"))
+        base_key = cls._make_key(resolved, classes)
+        variant_key = f"{base_key}::imgsz::{imgsz}"
         with cls._lock:
-            existing = cls._models.get(key)
+            existing = cls._models.get(variant_key) or cls._models.get(base_key)
             if existing is not None:
                 return existing
+            load_lock = cls._load_locks.setdefault(base_key, threading.Lock())
 
-        # Load outside the global pool lock so other cameras aren't blocked during disk/GPU load
-        load_target, runtime_backend, infer_device = cls._resolve_accelerated_model(resolved)
-        model = YOLO(load_target)
-        if "world" in resolved.lower() and classes:
-            try:
-                model.set_classes(list(classes))
-            except Exception as exc:
-                print(f"[ModelPool] YOLO-World set_classes warning for {resolved}: {exc}")
+        with load_lock:
+            with cls._lock:
+                existing = cls._models.get(variant_key) or cls._models.get(base_key)
+                if existing is not None:
+                    return existing
 
-        handle = SharedModelHandle(
-            key=key,
-            model_name=resolved,
-            model=model,
-            runtime_backend=runtime_backend,
-            infer_device=infer_device,
-        )
-        with cls._lock:
-            existing = cls._models.get(key)
-            if existing is not None:
-                return existing
-            cls._models[key] = handle
-            return handle
+            load_target, runtime_backend, infer_device = cls._resolve_accelerated_model(resolved, imgsz)
+            key = variant_key if load_target != resolved else base_key
+            fixed_imgsz = cls._fixed_input_size(load_target)
+            if fixed_imgsz is None and load_target != resolved:
+                fixed_imgsz = imgsz
+            model = YOLO(load_target)
+            if "world" in resolved.lower() and classes:
+                try:
+                    model.set_classes(list(classes))
+                except Exception as exc:
+                    print(f"[ModelPool] YOLO-World set_classes warning for {resolved}: {exc}")
+
+            handle = SharedModelHandle(
+                key=key,
+                model_name=resolved,
+                model=model,
+                runtime_backend=runtime_backend,
+                infer_device=infer_device,
+                fixed_imgsz=fixed_imgsz,
+            )
+            with cls._lock:
+                cls._models[key] = handle
+                return handle
 
     @classmethod
     def stats(cls) -> Dict[str, object]:

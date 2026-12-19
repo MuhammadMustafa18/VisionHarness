@@ -37,6 +37,7 @@ from visionharness.core.live_state import (
 )
 from visionharness.agent.grounding import ground_scene_with_vlm
 from visionharness.runtime.model_pool import ModelPool, SharedModelHandle
+from visionharness.runtime.preview_flow import MAX_REPLAY_FRAMES, PreviewOpticalFlow
 from visionharness.runtime.vlm_verifier import verify_alert_frame
 from visionharness.runtime.notifier import (
     dispatch_alert_notifications,
@@ -95,6 +96,8 @@ def _draw_detection_labels(frame: np.ndarray, detections: sv.Detections, labels:
 
 PreviewOverlayMode = Literal["off", "boxes", "full"]
 PREVIEW_FPS_WINDOW_S = 3.0
+PREVIEW_BUFFER_MAX_FRAMES = 120
+PREVIEW_BUFFER_MARGIN_S = 0.25
 
 
 @dataclass
@@ -129,15 +132,20 @@ def _update_preview_motion(
 
 
 def _predict_preview_detections(
-    detections: sv.Detections, tracks: Dict[int, _PreviewTrackMotion], captured_at: float, frame_at: float
+    detections: sv.Detections, tracks: Dict[int, _PreviewTrackMotion], captured_at: float, frame_at: float,
+    flow_boxes: Optional[Dict[int, np.ndarray]] = None,
 ) -> sv.Detections:
     elapsed = frame_at - captured_at
-    if elapsed <= 0.01 or detections.tracker_id is None or not tracks:
+    if elapsed <= 0.01 or detections.tracker_id is None or not (tracks or flow_boxes):
         return detections
 
     xyxy = detections.xyxy.astype(np.float32, copy=True)
     for index, tracker_id in enumerate(detections.tracker_id):
-        track = tracks.get(int(tracker_id))
+        track_id = int(tracker_id)
+        if flow_boxes and track_id in flow_boxes:
+            xyxy[index] = flow_boxes[track_id]
+            continue
+        track = tracks.get(track_id)
         if track is None or track.velocity is None or track.captured_at != captured_at:
             continue
         step = track.velocity * min(elapsed, track.horizon_s)
@@ -169,8 +177,12 @@ class LiveCameraWorker:
         self._last_displayed_seq = -1
         self._frame_event = threading.Event()
         self._display_event = threading.Event()
+        self._preview_flow_event = threading.Event()
+        self._preview_flow_thread: Optional[threading.Thread] = None
+        self._preview_flow_boxes: Dict[int, Dict[int, np.ndarray]] = {}
         self._render_lock = threading.Lock()
-        self.live_imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "480"))
+        configured_imgsz = self.spec.metadata.get("live_imgsz") or os.getenv("VISIONHARNESS_LIVE_IMGSZ", "480")
+        self.live_imgsz = self._normalize_imgsz(configured_imgsz)
         self.detect_stride = max(1, int(os.getenv("VISIONHARNESS_DETECT_STRIDE", "1")))
         self._stride_counter = 0
         self._last_detections: Optional[sv.Detections] = None
@@ -179,9 +191,9 @@ class LiveCameraWorker:
         self._last_labels: List[str] = []
         self._last_det_ts: float = 0.0
         self._last_raw_frame_ts: float = 0.0
-        self._frame_buffer: deque = deque(maxlen=60)
+        self._frame_buffer: deque = deque(maxlen=PREVIEW_BUFFER_MAX_FRAMES)
         self._det_history: deque = deque(maxlen=16)
-        self._display_delay_s: float = max(0.0, float(os.getenv("VISIONHARNESS_DISPLAY_DELAY_S", "0.22")))
+        self._display_delay_s: float = max(0.0, float(os.getenv("VISIONHARNESS_DISPLAY_DELAY_S", "1.0")))
         self._preview_tracks: Dict[int, _PreviewTrackMotion] = {}
         
         # Telemetry metrics
@@ -201,6 +213,7 @@ class LiveCameraWorker:
         
         # Thread control
         self.lock = threading.Lock()
+        self._perf_lock = threading.Lock()
         self.grabber_thread: Optional[threading.Thread] = None
         self.inference_thread: Optional[threading.Thread] = None
         self.display_thread: Optional[threading.Thread] = None
@@ -209,6 +222,8 @@ class LiveCameraWorker:
         self.model: Optional[YOLO] = None
         self._model_handle: Optional[SharedModelHandle] = None
         self._loaded_model_name: str = ""
+        self._live_trackers = []
+        self._tracker_model_name = ""
         self._resolved_source: Any = None
         self._is_loopable_source: bool = False
         self._prev_motion_gray: Optional[np.ndarray] = None
@@ -466,6 +481,18 @@ class LiveCameraWorker:
             self.is_connected = True
         return snapshot
 
+    @staticmethod
+    def _normalize_imgsz(imgsz: int | str) -> int:
+        clamped = max(160, min(1280, int(imgsz)))
+        return int(round(clamped / 32.0) * 32)
+
+    def _use_model_handle(self, handle: SharedModelHandle) -> None:
+        self._model_handle = handle
+        self.model = handle.model
+        self._loaded_model_name = handle.model_name
+        if handle.fixed_imgsz is not None:
+            self.live_imgsz = handle.fixed_imgsz
+
     def start(self):
         """Starts live frame grabber and inference loops."""
         if self.is_running:
@@ -477,15 +504,18 @@ class LiveCameraWorker:
         handle = ModelPool.acquire(
             model_name,
             classes=list(self.spec.detector.classes or []) if self.spec and self.spec.detector else None,
+            imgsz=self.live_imgsz,
         )
-        self._model_handle = handle
-        self.model = handle.model
-        self._loaded_model_name = handle.model_name
+        self._use_model_handle(handle)
         
         self.box_annotator = sv.BoxAnnotator(thickness=2)
         self.trace_annotator = sv.TraceAnnotator(trace_length=30, thickness=2)
 
         self._setup_geometry()
+
+        if os.getenv("VISIONHARNESS_PREVIEW_FLOW", "1") == "1":
+            self._preview_flow_thread = threading.Thread(target=self._preview_flow_loop, daemon=True)
+            self._preview_flow_thread.start()
 
         # Start continuous frame grabber thread (unless frames are pushed via HTTP/tab share)
         if self.stream_url != "push":
@@ -504,6 +534,12 @@ class LiveCameraWorker:
         self.inference_thread = threading.Thread(target=self._inference_loop, daemon=True)
         self.inference_thread.start()
 
+    def _buffer_preview_frame(self, captured_at: float, frame: np.ndarray) -> None:
+        self._frame_buffer.append((captured_at, self._frame_seq, frame))
+        cutoff = captured_at - self._display_delay_s - PREVIEW_BUFFER_MARGIN_S
+        while len(self._frame_buffer) > MAX_REPLAY_FRAMES and self._frame_buffer[1][0] <= cutoff:
+            self._frame_buffer.popleft()
+
     def push_frame_bytes(self, jpeg_bytes: bytes) -> bool:
         """Accept a JPEG-encoded frame pushed from the browser (e.g. Share Tab)."""
         arr = np.frombuffer(jpeg_bytes, dtype=np.uint8)
@@ -515,9 +551,11 @@ class LiveCameraWorker:
             self.last_raw_frame = frame
             self._last_raw_frame_ts = received_at
             self._frame_seq += 1
-            self._frame_buffer.append((received_at, self._frame_seq, frame))
+            self._buffer_preview_frame(received_at, frame)
             self._frame_event.set()
             self._display_event.set()
+            if self._preview_flow_thread is not None:
+                self._preview_flow_event.set()
             self.is_connected = True
             self.last_frame_time = received_at
             self.health_status = "online"
@@ -526,17 +564,17 @@ class LiveCameraWorker:
     def hot_swap_model(self, model_path: str, classes: Optional[list] = None) -> Dict[str, Any]:
         """Load a custom YOLO or YOLO-World model via ModelPool and hot-swap it onto this live stream."""
         clean_classes = [str(c).strip() for c in (classes or []) if str(c).strip()]
-        handle = ModelPool.acquire(model_path, classes=clean_classes or None)
-        new_model = handle.model
-        native_names = list(new_model.names.values()) if isinstance(new_model.names, dict) else list(new_model.names or [])
-        with self.lock:
-            self._model_handle = handle
-            self.model = new_model
-            self._loaded_model_name = handle.model_name
-            if self.spec and self.spec.detector:
-                self.spec.detector.model = handle.model_name
-                self.spec.detector.classes = clean_classes if clean_classes else [str(n) for n in native_names[:20]]
-            dumped_spec = self.spec.model_dump() if self.spec else None
+        with self._perf_lock:
+            handle = ModelPool.acquire(model_path, classes=clean_classes or None, imgsz=self.live_imgsz)
+            new_model = handle.model
+            native_names = list(new_model.names.values()) if isinstance(new_model.names, dict) else list(new_model.names or [])
+            with self.lock:
+                self._use_model_handle(handle)
+                if self.spec and self.spec.detector:
+                    self.spec.detector.model = handle.model_name
+                    self.spec.detector.classes = clean_classes if clean_classes else [str(n) for n in native_names[:20]]
+                    self.spec.metadata["live_imgsz"] = self.live_imgsz
+                dumped_spec = self.spec.model_dump() if self.spec else None
         if dumped_spec and self.stream_url != "push":
             update_live_stream_spec(self.session_id, dumped_spec)
         return {
@@ -551,14 +589,14 @@ class LiveCameraWorker:
         target_model = new_spec.detector.model if new_spec and new_spec.detector else ""
         if target_model and self.is_running and target_model != self._loaded_model_name:
             try:
-                handle = ModelPool.acquire(
-                    target_model,
-                    classes=list(new_spec.detector.classes or []) if new_spec and new_spec.detector else None,
-                )
-                with self.lock:
-                    self._model_handle = handle
-                    self.model = handle.model
-                    self._loaded_model_name = handle.model_name
+                with self._perf_lock:
+                    handle = ModelPool.acquire(
+                        target_model,
+                        classes=list(new_spec.detector.classes or []) if new_spec and new_spec.detector else None,
+                        imgsz=self.live_imgsz,
+                    )
+                    with self.lock:
+                        self._use_model_handle(handle)
             except Exception as exc:
                 print(f"[LiveCameraWorker] Failed to hot-swap model '{target_model}': {exc}")
         with self.lock:
@@ -572,6 +610,7 @@ class LiveCameraWorker:
                 [l.model_dump() for l in (new_spec.lines or [])] if new_spec else [],
                 [iz.model_dump() for iz in (getattr(new_spec, "ignore_zones", None) or [])] if new_spec else [],
             )
+            new_spec.metadata["live_imgsz"] = self.live_imgsz
             self.spec = new_spec
             if new_geom != old_geom:
                 self._setup_geometry()
@@ -732,9 +771,11 @@ class LiveCameraWorker:
                 self.last_raw_frame = frame
                 self._last_raw_frame_ts = now_cap
                 self._frame_seq += 1
-                self._frame_buffer.append((now_cap, self._frame_seq, frame))
+                self._buffer_preview_frame(now_cap, frame)
                 self._frame_event.set()
                 self._display_event.set()
+                if self._preview_flow_thread is not None:
+                    self._preview_flow_event.set()
                 self.is_connected = True
                 self.last_frame_time = now_cap
                 self.health_status = "online"
@@ -791,25 +832,46 @@ class LiveCameraWorker:
         imgsz: Optional[int] = None,
     ) -> Dict[str, Any]:
         """Dynamically adjust detection stride (1-8) and inference resolution (imgsz)."""
-        with self.lock:
-            if not self.spec.metadata:
-                self.spec.metadata = {}
-            if detect_stride is not None:
-                self.detect_stride = max(1, min(8, int(detect_stride)))
-                self.spec.metadata["detect_stride"] = self.detect_stride
-            if imgsz is not None:
-                clamped = max(160, min(1280, int(imgsz)))
-                # Round to nearest multiple of 32 for YOLO stride compatibility
-                self.live_imgsz = max(160, int(round(clamped / 32.0) * 32))
-                self.spec.metadata["live_imgsz"] = self.live_imgsz
-            dumped = self.spec.model_dump()
-        if self.stream_url != "push":
-            update_live_stream_spec(self.session_id, dumped)
-        return {
-            "detect_stride": self.detect_stride,
-            "live_imgsz": self.live_imgsz,
-            "runtime_backend": self._model_handle.runtime_backend if self._model_handle else "pytorch",
-        }
+        with self._perf_lock:
+            new_size = self._normalize_imgsz(imgsz) if imgsz is not None else self.live_imgsz
+            with self.lock:
+                handle = self._model_handle
+                classes = list(self.spec.detector.classes or [])
+            replacement = None
+            if handle is not None and handle.fixed_imgsz is not None and new_size != handle.fixed_imgsz:
+                if not handle.model_name.lower().endswith(".pt"):
+                    raise ValueError(f"This export has a fixed {handle.fixed_imgsz}px input. Load its .pt weights to change size.")
+                replacement = ModelPool.acquire(handle.model_name, classes=classes, imgsz=new_size)
+                if replacement.fixed_imgsz not in (None, new_size):
+                    raise ValueError(f"The detector did not provide a {new_size}px model.")
+                with replacement.infer_lock:
+                    if not replacement.is_ready:
+                        warmup = {"imgsz": new_size, "verbose": False}
+                        if replacement.infer_device:
+                            warmup["device"] = replacement.infer_device
+                        try:
+                            replacement.model.predict(np.zeros((new_size, new_size, 3), dtype=np.uint8), **warmup)
+                        except Exception as exc:
+                            raise ValueError(f"Couldn’t prepare the {new_size}px detector on {replacement.runtime_backend}.") from exc
+                        replacement.is_ready = True
+            with self.lock:
+                if replacement is not None:
+                    self._use_model_handle(replacement)
+                if detect_stride is not None:
+                    self.detect_stride = max(1, min(8, int(detect_stride)))
+                    self.spec.metadata["detect_stride"] = self.detect_stride
+                if imgsz is not None:
+                    self.live_imgsz = new_size
+                    self.spec.metadata["live_imgsz"] = new_size
+                dumped = self.spec.model_dump()
+                response = {
+                    "detect_stride": self.detect_stride,
+                    "live_imgsz": self.live_imgsz,
+                    "runtime_backend": self._model_handle.runtime_backend if self._model_handle else "pytorch",
+                }
+            if self.stream_url != "push":
+                update_live_stream_spec(self.session_id, dumped)
+            return response
 
     def set_dashboard_cards(self, cards: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Pin custom dashboard widget cards below the live stream canvas."""
@@ -889,6 +951,47 @@ class LiveCameraWorker:
         with self.lock:
             self.preview_sync = enabled
             self._display_event.set()
+            self._preview_flow_event.set()
+
+    def _preview_flow_loop(self) -> None:
+        flow = PreviewOpticalFlow()
+        while self.is_running:
+            self._preview_flow_event.wait()
+            self._preview_flow_event.clear()
+            while self.is_running:
+                with self.lock:
+                    anchor_seq = self._last_inferred_seq
+                    target_seq = self._frame_seq
+                    raw = self._last_inferred_frame
+                    detections = self._last_detections
+                    output = self.spec.output
+                    overlays_hidden = self.preview_overlay_mode == "off" or (
+                        self.preview_overlay_mode is None
+                        and not (output.draw_bounding_boxes or output.draw_tracking_ids or output.draw_trails)
+                    )
+                    if (
+                        self.preview_sync or overlays_hidden or raw is None
+                        or detections is None or detections.tracker_id is None or not len(detections)
+                        or not 0 < target_seq - anchor_seq <= MAX_REPLAY_FRAMES
+                    ):
+                        break
+                    frames = [(seq, frame) for _, seq, frame in self._frame_buffer if seq > anchor_seq]
+
+                started = time.perf_counter()
+                tracked_frames: Dict[int, Dict[int, np.ndarray]] = {}
+                flow.advance(
+                    anchor_seq, raw, detections.tracker_id, detections.xyxy, frames, target_seq,
+                    on_frame=tracked_frames.__setitem__,
+                )
+                elapsed_ms = (time.perf_counter() - started) * 1000
+                with self.lock:
+                    if anchor_seq == self._last_inferred_seq:
+                        self._preview_flow_boxes.update(tracked_frames)
+                        previous_ms = self._preview_timing_ms.get("optical_flow", elapsed_ms)
+                        self._preview_timing_ms["optical_flow"] = previous_ms * 0.85 + elapsed_ms * 0.15
+                if not flow.has_pending_frames(target_seq):
+                    break
+                time.sleep(0.001)
 
     def _display_loop(self):
         """Produce smooth or detection-synced MJPEG preview frames."""
@@ -904,6 +1007,8 @@ class LiveCameraWorker:
             target_ts = now_disp - self._display_delay_s
             frame_ts = 0.0
             det_hist: list = []
+            flow_boxes = None
+            flow_ts = 0.0
             frame_lock_started = time.perf_counter()
             with self.lock:
                 frame_lock_wait_ms = (time.perf_counter() - frame_lock_started) * 1000
@@ -949,6 +1054,10 @@ class LiveCameraWorker:
                     cur_inside = self.current_inside
                     det_ts = self._last_det_ts
 
+                if not sync and raw is not None and self.preview_overlay_mode != "off":
+                    flow_boxes = self._preview_flow_boxes.get(self._last_displayed_seq)
+                    flow_ts = self._last_det_ts
+
             selection_finished = time.perf_counter()
             preview_timings = {"frame_lock_wait": frame_lock_wait_ms}
             if raw is not None:
@@ -964,7 +1073,11 @@ class LiveCameraWorker:
                             break
                     if prev_entry is not None and next_entry is not None:
                         t0, d0, l0, ins0 = prev_entry
-                        t1, d1, l1, ins1 = next_entry
+                        t1, d1, _, _ = next_entry
+                        cached_det = d0
+                        cached_labels = list(l0)
+                        cur_inside = ins0
+                        det_ts = t0
                         span = t1 - t0
                         if span > 0.001 and d0 is not None and len(d0) > 0:
                             alpha = min(1.0, max(0.0, (frame_ts - t0) / span))
@@ -984,10 +1097,6 @@ class LiveCameraWorker:
                                     class_id=d0.class_id,
                                     tracker_id=d0.tracker_id,
                                 )
-                            else:
-                                cached_det = d0
-                            cached_labels = list(l0)
-                            cur_inside = ins0
                             interpolated = True
                     elif prev_entry is not None:
                         t0, d0, l0, ins0 = prev_entry
@@ -996,14 +1105,13 @@ class LiveCameraWorker:
                         cur_inside = ins0
                         det_ts = t0
                     elif next_entry is not None:
-                        _, d1, l1, ins1 = next_entry
-                        cached_det = d1
-                        cached_labels = list(l1)
-                        cur_inside = ins1
-                        interpolated = True
+                        cached_det = None
+                        cached_labels = []
 
                 if not sync and not interpolated and cached_det is not None and det_ts > 0.0:
-                    cached_det = _predict_preview_detections(cached_det, preview_tracks, det_ts, frame_ts)
+                    cached_det = _predict_preview_detections(
+                        cached_det, preview_tracks, det_ts, frame_ts, flow_boxes if flow_ts == det_ts else None
+                    )
                 preview_timings["overlay_prepare"] = (time.perf_counter() - selection_finished) * 1000
                 annotated = self._render_overlays(
                     raw, cached_det, cached_labels, cur_inside, preview_timings, self.preview_overlay_mode
@@ -1037,6 +1145,25 @@ class LiveCameraWorker:
                     self._clip_ring.append((now, jpeg_bytes))
                     self._last_ring_sample_time = now
 
+    def _track_frame(self, model, model_name: str, raw: np.ndarray, **kwargs):
+        trackers = self._live_trackers if self._tracker_model_name == model_name else []
+
+        def restore_trackers(predictor):
+            if trackers:
+                predictor.trackers = trackers
+            elif hasattr(predictor, "trackers"):
+                del predictor.trackers
+
+        callbacks = model.callbacks["on_predict_start"]
+        callbacks.insert(0, restore_trackers)
+        try:
+            result = model.track(raw, **kwargs)[0]
+            self._live_trackers = model.predictor.trackers
+            self._tracker_model_name = model_name
+            return result
+        finally:
+            callbacks.remove(restore_trackers)
+
     def _inference_loop(self):
         """Runs YOLO detection + ByteTrack asynchronously on the latest available frame."""
         last_infer_t = time.time()
@@ -1068,11 +1195,20 @@ class LiveCameraWorker:
             if stride > 1 and self._last_detections is not None and (self._stride_counter % stride) != 1:
                 continue
 
+            with self.lock:
+                handle = self._model_handle
+                model = self.model
+                model_name = self._loaded_model_name
+                imgsz = self.live_imgsz
+                detector_classes = tuple(self.spec.detector.classes or [])
+                detector_confidence = self.spec.detector.confidence
+            model_names = model.names if model else {}
+
             # Class mapping
             class_ids = None
-            if self.spec.detector.classes and self.model:
-                name_to_id = {v.lower(): k for k, v in self.model.names.items()}
-                c_ids = [name_to_id[c.lower()] for c in self.spec.detector.classes if c.lower() in name_to_id]
+            if detector_classes and model:
+                name_to_id = {name.lower(): class_id for class_id, name in model_names.items()}
+                c_ids = [name_to_id[name.lower()] for name in detector_classes if name.lower() in name_to_id]
                 if c_ids:
                     class_ids = c_ids
 
@@ -1080,13 +1216,13 @@ class LiveCameraWorker:
             tracker_cfg = os.path.join(os.path.dirname(__file__), "bytetrack_cctv.yaml")
             if not os.path.exists(tracker_cfg):
                 tracker_cfg = "bytetrack.yaml"
-            infer_lock = self._model_handle.infer_lock if self._model_handle else None
-            infer_device = self._model_handle.infer_device if self._model_handle else None
+            infer_lock = handle.infer_lock if handle else None
+            infer_device = handle.infer_device if handle else None
             track_kwargs: Dict[str, Any] = {
                 "persist": True,
                 "tracker": tracker_cfg,
-                "imgsz": self.live_imgsz,
-                "conf": self.spec.detector.confidence,
+                "imgsz": imgsz,
+                "conf": detector_confidence,
                 "classes": class_ids,
                 "verbose": False,
             }
@@ -1094,9 +1230,10 @@ class LiveCameraWorker:
                 track_kwargs["device"] = infer_device
             if infer_lock:
                 with infer_lock:
-                    results = self.model.track(raw, **track_kwargs)[0]
+                    results = self._track_frame(model, model_name, raw, **track_kwargs)
+                    handle.is_ready = True
             else:
-                results = self.model.track(raw, **track_kwargs)[0]
+                results = self._track_frame(model, model_name, raw, **track_kwargs)
 
             detections = sv.Detections.from_ultralytics(results)
 
@@ -1110,7 +1247,7 @@ class LiveCameraWorker:
                 detections = detections[keep]
 
             active_tids = []
-            primary_cls = (self.spec.detector.classes[0] if self.spec and self.spec.detector and self.spec.detector.classes else "object")
+            primary_cls = detector_classes[0] if detector_classes else "object"
             if detections.tracker_id is not None:
                 for idx_t, tid in enumerate(detections.tracker_id):
                     tid_int = int(tid)
@@ -1118,8 +1255,8 @@ class LiveCameraWorker:
                     if tid_int not in self.unique_track_ids:
                         self.unique_track_ids.add(tid_int)
                         cls_name = primary_cls
-                        if detections.class_id is not None and idx_t < len(detections.class_id) and self.model:
-                            cls_name = str(self.model.names.get(int(detections.class_id[idx_t]), primary_cls)).lower()
+                        if detections.class_id is not None and idx_t < len(detections.class_id):
+                            cls_name = str(model_names.get(int(detections.class_id[idx_t]), primary_cls)).lower()
                         log_event(self.session_id, "new_track", object_class=cls_name, count=1, meta={"track_id": tid_int})
 
             # Spatial trigger checks (per-zone masks + overall occupancy)
@@ -1194,8 +1331,8 @@ class LiveCameraWorker:
             if len(detections) > 0:
                 for idx_l in range(len(detections)):
                     cls_name = primary_cls
-                    if detections.class_id is not None and idx_l < len(detections.class_id) and self.model:
-                        cls_name = str(self.model.names.get(int(detections.class_id[idx_l]), primary_cls))
+                    if detections.class_id is not None and idx_l < len(detections.class_id):
+                        cls_name = str(model_names.get(int(detections.class_id[idx_l]), primary_cls))
                     if detections.tracker_id is not None and idx_l < len(detections.tracker_id):
                         tid_l = int(detections.tracker_id[idx_l])
                         ref_lbl = self._matched_ref_names.get(tid_l)
@@ -1212,6 +1349,9 @@ class LiveCameraWorker:
             with self.lock:
                 self._last_inferred_frame = raw
                 self._last_inferred_seq = raw_seq
+                self._preview_flow_boxes.clear()
+                if self._preview_flow_thread is not None:
+                    self._preview_flow_event.set()
                 self._last_detections = detections
                 self._last_labels = labels
                 self._last_det_ts = captured_at
@@ -1256,7 +1396,7 @@ class LiveCameraWorker:
                         self._trigger_rule_alert(rule, st, rule["classes"], max(1, crossing_count), now_ts, get_alert_frame(), track_ids=[])
                     continue
 
-                if not self.model:
+                if not model:
                     continue
 
                 target_set = set(rule["classes"])
@@ -1305,14 +1445,14 @@ class LiveCameraWorker:
                     ov_target = req_ov or miss_ov
                     if ov_target:
                         for j_d, cid_j in enumerate(detections.class_id):
-                            if str(self.model.names.get(int(cid_j), "")).lower() == ov_target:
+                            if str(model_names.get(int(cid_j), "")).lower() == ov_target:
                                 ov_boxes.append(xyxys[j_d])
 
                     for idx_d, (cid, conf) in enumerate(zip(detections.class_id, confs)):
                         if use_zone_mask and active_zone_mask is not None:
                             if idx_d >= len(active_zone_mask) or not active_zone_mask[idx_d]:
                                 continue
-                        cname = str(self.model.names.get(int(cid), "")).lower()
+                        cname = str(model_names.get(int(cid), "")).lower()
                         if cname in target_set and float(conf) >= min_conf:
                             if req_ov and not any(_boxes_overlap(xyxys[idx_d], ob) for ob in ov_boxes):
                                 continue
@@ -1789,6 +1929,7 @@ class LiveCameraWorker:
 
     def stop(self):
         self.is_running = False
+        self._preview_flow_event.set()
         if self._nvr_recorder is not None:
             self._nvr_recorder.close()
             self._nvr_recorder = None
@@ -1796,6 +1937,8 @@ class LiveCameraWorker:
             self.grabber_thread.join(timeout=1.0)
         if self.inference_thread and self.inference_thread.is_alive():
             self.inference_thread.join(timeout=1.0)
+        if self._preview_flow_thread and self._preview_flow_thread.is_alive():
+            self._preview_flow_thread.join(timeout=1.0)
 
 
 class LiveStreamRegistry:

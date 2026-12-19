@@ -1002,7 +1002,10 @@ def update_live_perf_config(session_id: str, req: LivePerfConfigRequest):
     worker = LiveStreamRegistry.get(session_id)
     if not worker:
         raise HTTPException(status_code=404, detail="Live stream not found.")
-    perf = worker.set_perf_config(detect_stride=req.detect_stride, imgsz=req.imgsz)
+    try:
+        perf = worker.set_perf_config(detect_stride=req.detect_stride, imgsz=req.imgsz)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"status": "ok", "session_id": session_id, **perf}
 
 
