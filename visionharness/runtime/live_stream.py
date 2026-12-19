@@ -84,6 +84,7 @@ class LiveCameraWorker:
         self._last_displayed_seq = -1
         self._frame_event = threading.Event()
         self._display_event = threading.Event()
+        self._render_lock = threading.Lock()
         self.live_imgsz = int(os.getenv("VISIONHARNESS_LIVE_IMGSZ", "480"))
         self.detect_stride = max(1, int(os.getenv("VISIONHARNESS_DETECT_STRIDE", "1")))
         self._stride_counter = 0
@@ -766,21 +767,25 @@ class LiveCameraWorker:
         draw_boxes = getattr(out_cfg, "draw_bounding_boxes", True)
         draw_ids = getattr(out_cfg, "draw_tracking_ids", True)
 
-        if detections is not None and len(detections) > 0:
-            if draw_trails and self.trace_annotator and detections.tracker_id is not None:
-                annotated = self.trace_annotator.annotate(scene=annotated, detections=detections)
-            if draw_boxes and self.box_annotator:
-                annotated = self.box_annotator.annotate(scene=annotated, detections=detections)
-            if draw_ids and self.label_annotator and labels and len(labels) == len(detections):
-                annotated = self.label_annotator.annotate(
-                    scene=annotated, detections=detections, labels=labels
-                )
+        with self._render_lock:
+            if detections is not None and len(detections) > 0:
+                if draw_trails and self.trace_annotator and detections.tracker_id is not None:
+                    try:
+                        annotated = self.trace_annotator.annotate(scene=annotated, detections=detections)
+                    except Exception:
+                        pass
+                if draw_boxes and self.box_annotator:
+                    annotated = self.box_annotator.annotate(scene=annotated, detections=detections)
+                if draw_ids and self.label_annotator and labels and len(labels) == len(detections):
+                    annotated = self.label_annotator.annotate(
+                        scene=annotated, detections=detections, labels=labels
+                    )
 
-        for pz, (pza_clear, pza_breach) in zip(self.polygon_zones, self.polygon_annotators):
-            pza = pza_breach if cur_inside_count > 0 else pza_clear
-            annotated = pza.annotate(scene=annotated)
-        for lz, lza in zip(self.line_zones, self.line_annotators):
-            annotated = lza.annotate(frame=annotated, line_counter=lz)
+            for pz, (pza_clear, pza_breach) in zip(self.polygon_zones, self.polygon_annotators):
+                pza = pza_breach if cur_inside_count > 0 else pza_clear
+                annotated = pza.annotate(scene=annotated)
+            for lz, lza in zip(self.line_zones, self.line_annotators):
+                annotated = lza.annotate(frame=annotated, line_counter=lz)
         return annotated
 
     def _display_loop(self):
@@ -1091,9 +1096,9 @@ class LiveCameraWorker:
                     else:
                         labels.append(cls_name)
 
-            # Render annotated frame for alert snapshots or pixel-locked sync mode
-            need_sync = self.detect_stride <= 1 and 0.0 < self.infer_fps < 15.0
-            annotated = self._render_overlays(raw, detections, labels, cur_inside_count) if (self.alert_rules or need_sync) else raw
+            # Render annotated frame only when alert rules need snapshots
+            need_sync = False
+            annotated = self._render_overlays(raw, detections, labels, cur_inside_count) if self.alert_rules else raw
 
             now_vel = time.time()
             if detections.tracker_id is not None and len(detections) > 0:
