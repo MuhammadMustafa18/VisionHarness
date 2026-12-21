@@ -1,10 +1,6 @@
 """Native Python Agentic AI Harness for VisionHarness."""
 
-from visionharness.harness.agent_loop import NativeAgentHarness
-from visionharness.harness.llm_client import LLMClient
-from visionharness.harness.memory import SessionMemory
-from visionharness.harness.tool_registry import ToolRegistry
-from visionharness.harness.types import HarnessConfig, ToolCall, ToolResult, ToolSpec
+from importlib import import_module
 
 __all__ = [
     "NativeAgentHarness",
@@ -16,3 +12,21 @@ __all__ = [
     "ToolCall",
     "ToolResult",
 ]
+
+
+def __getattr__(name):
+    modules = {
+        "NativeAgentHarness": "agent_loop",
+        "LLMClient": "llm_client",
+        "SessionMemory": "memory",
+        "ToolRegistry": "tool_registry",
+        "HarnessConfig": "types",
+        "ToolSpec": "types",
+        "ToolCall": "types",
+        "ToolResult": "types",
+    }
+    if name not in modules:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(f"{__name__}.{modules[name]}"), name)
+    globals()[name] = value
+    return value
