@@ -771,7 +771,7 @@ class LiveCameraWorker:
             max_w = int(os.getenv("VISIONHARNESS_MAX_FRAME_WIDTH", "1280"))
             if max_w > 0 and frame.shape[1] > max_w:
                 scale = max_w / float(frame.shape[1])
-                frame = cv2.resize(frame, (max_w, max(1, int(frame.shape[0] * scale))), interpolation=cv2.INTER_AREA)
+                frame = cv2.resize(frame, (max_w, max(1, int(frame.shape[0] * scale))), interpolation=cv2.INTER_LINEAR)
             with self.lock:
                 now_cap = time.time()
                 self.last_raw_frame = frame
