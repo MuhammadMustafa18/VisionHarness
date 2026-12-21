@@ -124,7 +124,7 @@ def _handle_request(req: Dict[str, Any], tools_cache: List[Dict[str, Any]]) -> N
         try:
             output = _call_vision_tool(tool_name, arguments)
             is_err = isinstance(output, dict) and (
-                bool(output.get("error")) or output.get("status") in ("error", "incompatible")
+                bool(output.get("error")) or output.get("status") in ("error", "failed", "incompatible", "not_found")
             )
             _send(
                 {

@@ -162,12 +162,13 @@ function resolveVisionOpsMcpServer(projectRoot, pythonApiUrl, sessionId) {
 }
 
 class AcpSessionClient {
-  constructor({ command, args, cwd, mcpServers, systemPrompt }) {
+  constructor({ command, args, cwd, mcpServers, systemPrompt, decisionChecks }) {
     this.command = command;
     this.args = args;
     this.cwd = cwd;
     this.mcpServers = mcpServers;
     this.systemPrompt = systemPrompt;
+    this.decisionChecks = decisionChecks;
     this.proc = null;
     this.rl = null;
     this.nextId = 1;
@@ -313,7 +314,8 @@ class AcpSessionClient {
       workspace && Object.keys(workspace).length
         ? `\n\n[ACTIVE WORKSPACE STATE]\n${JSON.stringify(workspace)}\n`
         : "";
-    const prefix = this.isFirstTurn && this.systemPrompt ? `${this.systemPrompt}\n\n---\n\n` : "";
+    const instructions = this.isFirstTurn ? this.systemPrompt : this.decisionChecks;
+    const prefix = instructions ? `${instructions}\n\n---\n\n` : "";
     this.isFirstTurn = false;
 
     const fullText = `${prefix}${userPrompt}${wsContext}`;
@@ -412,11 +414,12 @@ class AcpSessionClient {
 }
 
 export class AcpDriverManager {
-  constructor({ projectRoot, workspaceCwd, pythonApiUrl, systemPrompt }) {
+  constructor({ projectRoot, workspaceCwd, pythonApiUrl, systemPrompt, decisionChecks }) {
     this.projectRoot = projectRoot;
     this.workspaceCwd = workspaceCwd;
     this.pythonApiUrl = pythonApiUrl;
     this.systemPrompt = systemPrompt;
+    this.decisionChecks = decisionChecks;
     this.sessions = new Map();
   }
 
@@ -446,6 +449,7 @@ export class AcpDriverManager {
       cwd: this.workspaceCwd,
       mcpServers,
       systemPrompt: this.systemPrompt,
+      decisionChecks: this.decisionChecks,
     });
     this.sessions.set(key, client);
     return client;

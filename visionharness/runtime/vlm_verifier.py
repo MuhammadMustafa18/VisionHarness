@@ -13,6 +13,10 @@ import urllib.request
 from typing import Any, Dict
 
 
+def is_verifier_configured() -> bool:
+    return any(os.getenv(key) for key in ("GEMINI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"))
+
+
 def _parse_verdict(raw_text: str) -> Dict[str, Any]:
     text = (raw_text or "").strip()
     # Try JSON extraction first
@@ -21,9 +25,9 @@ def _parse_verdict(raw_text: str) -> Dict[str, Any]:
     if start != -1 and end > start:
         try:
             obj = json.loads(text[start : end + 1])
-            if isinstance(obj, dict) and "confirmed" in obj:
+            if isinstance(obj, dict) and isinstance(obj.get("confirmed"), bool):
                 return {
-                    "confirmed": bool(obj["confirmed"]),
+                    "confirmed": obj["confirmed"],
                     "reason": str(obj.get("reason") or text[:180]),
                 }
         except Exception:
@@ -32,7 +36,7 @@ def _parse_verdict(raw_text: str) -> Dict[str, Any]:
     lower = text.lower()
     if lower.startswith("no") or '"confirmed": false' in lower or "false alarm" in lower:
         return {"confirmed": False, "reason": text[:180] or "Rejected by VLM verifier."}
-    return {"confirmed": True, "reason": text[:180] or "Confirmed by VLM verifier."}
+    return {"confirmed": False, "reason": "Verifier did not return a valid confirmation."}
 
 
 def _call_anthropic_vision(
@@ -197,7 +201,7 @@ def verify_alert_frame(
     verify_prompt: str,
     timeout_sec: float = 12.0,
 ) -> Dict[str, Any]:
-    """Verify an alert snapshot against `verify_prompt`. Fails open if unconfigured."""
+    """Verify an alert snapshot against an explicit visual check."""
     if not verify_prompt or not verify_prompt.strip():
         return {"confirmed": True, "reason": "No VLM verification prompt set.", "provider": "none"}
 
@@ -213,8 +217,8 @@ def verify_alert_frame(
         return verdict
 
     reason = (
-        f"VLM verification unavailable ({res.get('error')}); failing open."
+        f"VLM verification unavailable ({res.get('error')})."
         if res.get("error")
-        else "No VLM API key configured; failing open."
+        else "No VLM API key configured."
     )
-    return {"confirmed": True, "reason": reason, "provider": "fallback"}
+    return {"confirmed": False, "reason": reason, "provider": "fallback"}

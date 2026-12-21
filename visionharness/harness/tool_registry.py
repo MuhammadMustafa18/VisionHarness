@@ -59,7 +59,7 @@ class ToolRegistry:
             if not isinstance(output, dict):
                 output = {"result": output}
             elapsed = round((time.perf_counter() - t0) * 1000.0, 2)
-            is_err = bool(output.get("error"))
+            is_err = bool(output.get("error")) or output.get("status") in ("error", "failed", "incompatible", "not_found")
             return ToolResult(
                 tool_call_id=call.id,
                 name=call.name,
@@ -164,7 +164,8 @@ class ToolRegistry:
                         "unique_tracks_only": {"type": "boolean", "description": "If true, fire at most once per unique tracked object ID (prevents repeat alerts on the same stationary person/object)"},
                         "require_overlap_class": {"type": "string", "description": "Box-in-box pairing: only match primary class if a box of this class overlaps it (e.g. 'bicycle')"},
                         "missing_overlap_class": {"type": "string", "description": "Box-in-box negative pairing: only match primary class if NO box of this class overlaps it (e.g. 'helmet' on 'person')"},
-                        "read_text": {"type": "boolean", "description": "If true, run RapidOCR on matched object crops (e.g. license plates, signs, labels) and include extracted text in the alert"},
+                        "read_text": {"type": "boolean", "description": "Run generic OCR on the first matched object crop for an alert. Does not locate license plates, read each track separately, or write a file."},
+                        "notify": {"type": "boolean", "description": "Set false to keep alert records local without sending a notification."},
                         "ocr_exclude": {"type": "array", "items": {"type": "string"}, "description": "Optional allowlist strings to skip alerting on (e.g. known plates ['LEA-123', 'LHR-456'])"},
                         "ocr_include": {"type": "array", "items": {"type": "string"}, "description": "Optional watchlist strings: only fire alert if OCR text matches one of these"},
                         "horizontal_only": {"type": "boolean", "description": "If true, only match objects whose bounding box is wider than tall (width/height >= 1.15) for fall / man-down detection (combine with min_duration_sec)"},
@@ -246,6 +247,8 @@ class ToolRegistry:
                         "session_id": {"type": "string", "description": "Filter by stream session ID"},
                         "object_class": {"type": "string", "description": "Filter by detected class, e.g. 'person'"},
                         "limit": {"type": "integer", "description": "Max alerts to return (default 20)"},
+                        "rule_id": {"type": "string", "description": "Filter by alert rule ID"},
+                        "ocr_only": {"type": "boolean", "description": "Return only successful OCR records from the selected or active stream"},
                     },
                 },
                 handler=_default_executor,
@@ -348,6 +351,7 @@ class ToolRegistry:
                         "rf_version": {"type": "integer", "description": "Roboflow project version (default 1)"},
                         "filename": {"type": "string", "description": "Optional specific .pt/.onnx filename inside the HF repo"},
                         "local_path": {"type": "string", "description": "Local model path when mode='local'"},
+                        "activate": {"type": "boolean", "description": "Set false to cache or resolve weights for a secondary crop detector without replacing the live model."},
                         "classes": {"type": "array", "items": {"type": "string"}, "description": "Target classes to detect (required for mode='yolo_world', optional filter for huggingface)"},
                         "session_id": {"type": "string", "description": "Optional live stream session ID"},
                     },

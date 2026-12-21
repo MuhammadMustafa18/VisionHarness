@@ -52,6 +52,7 @@ def add_alert(
     rule_id: Optional[str] = None,
     vlm_reason: Optional[str] = None,
     track_ids: Optional[List[int]] = None,
+    ocr_text: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Record a new detection alert event and persist to disk."""
     event = {
@@ -66,6 +67,7 @@ def add_alert(
         "count": count,
         "zone_name": zone_name,
         "track_ids": track_ids or [],
+        "ocr_text": ocr_text,
         "vlm_reason": vlm_reason,
         "screenshot_url": screenshot_url,
         "screenshot_path": screenshot_path,
@@ -97,6 +99,8 @@ def list_alerts(
     session_id: Optional[str] = None,
     object_class: Optional[str] = None,
     limit: int = 100,
+    rule_id: Optional[str] = None,
+    ocr_only: bool = False,
 ) -> List[Dict[str, Any]]:
     """Return newest-first alerts, optionally filtered by session_id or object class."""
     with _lock:
@@ -104,6 +108,10 @@ def list_alerts(
     out = []
     for a in reversed(alerts):
         if session_id and a.get("session_id") != session_id:
+            continue
+        if rule_id and a.get("rule_id") != rule_id:
+            continue
+        if ocr_only and not a.get("ocr_text"):
             continue
         if object_class:
             classes = [c.lower() for c in (a.get("detected_classes") or [])]

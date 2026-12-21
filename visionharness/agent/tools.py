@@ -16,7 +16,8 @@ from visionharness.agent.react_agent import execute_tool as execute_legacy_tool
 from visionharness.core.spec import WorkflowSpec
 from visionharness.core.alert_store import list_alerts as store_list_alerts
 from visionharness.core.event_log import query_events as store_query_events
-from visionharness.runtime.live_stream import LiveStreamRegistry
+from visionharness.core.live_state import remove_live_stream_state
+from visionharness.runtime.live_stream import LiveStreamRegistry, _parse_hhmm
 from visionharness.runtime.camera_discovery import (
     discover_lan_cameras,
     build_candidate_urls,
@@ -29,6 +30,7 @@ from visionharness.runtime.model_hub import (
     list_cached_models,
 )
 from visionharness.runtime.system_compat import (
+    MODELS_CACHE_DIR,
     check_model_compatibility,
     get_system_profile,
 )
@@ -179,13 +181,19 @@ def _manage_live_stream(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -
                     merged[k] = v
             spec_dict = merged
         spec = WorkflowSpec.model_validate(spec_dict)
-        worker.update_spec(spec)
-        dumped = spec.model_dump()
+        try:
+            worker.update_spec(spec)
+        except (ValueError, RuntimeError) as exc:
+            return {"error": str(exc)}
+        dumped = worker.spec.model_dump()
         workspace["spec"] = dumped
         return {"status": "updated", "session_id": session_id, "spec": dumped}
 
     if action == "stop":
+        if not LiveStreamRegistry.get(session_id):
+            return {"status": "offline", "session_id": session_id}
         LiveStreamRegistry.stop(session_id)
+        remove_live_stream_state(session_id)
         return {"status": "stopped", "session_id": session_id}
 
     return {"error": f"Unsupported live stream action '{action}'. Use: telemetry, connect, update_spec, stop."}
@@ -216,6 +224,8 @@ def _send_whatsapp_alert(tool_input: Dict[str, Any], workspace: Dict[str, Any]) 
                 parsed = json.loads(body)
             except Exception:
                 parsed = {"raw": body}
+            if not isinstance(parsed, dict) or parsed.get("success") is not True or not parsed.get("messageId"):
+                return {"status": "error", "error": "The WhatsApp bridge did not confirm a message ID."}
             return {"status": "sent", "bridge_response": parsed}
     except Exception as e:
         return {
@@ -329,10 +339,18 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         removed = worker.remove_alert_rule(rid)
         return {"status": "removed" if removed else "not_found", "rule_id": rid, "rules": worker.list_alert_rules()}
 
-    classes = tool_input.get("classes") or ["person"]
+    if action not in ("set", "add"):
+        return {"error": f"Unsupported alert rule action '{action}'."}
+
+    classes = tool_input.get("classes") or worker.spec.detector.classes
     if isinstance(classes, str):
         classes = [c.strip() for c in classes.split(",") if c.strip()]
-    cooldown_sec = float(tool_input.get("cooldown_sec") or 10.0)
+    if not isinstance(classes, list) or not all(isinstance(name, str) for name in classes):
+        return {"error": "classes must be a list of class names."}
+    classes = list(dict.fromkeys(name.strip().lower() for name in classes if name.strip()))
+    if not classes:
+        return {"error": "Specify the object classes this rule should monitor."}
+    cooldown_sec = float(tool_input.get("cooldown_sec", 10.0))
     label = tool_input.get("label") or f"Alert on {', '.join(classes)}"
     min_confidence = float(tool_input.get("min_confidence") or 0.55)
     min_consecutive_frames = int(tool_input.get("min_consecutive_frames") or 3)
@@ -358,6 +376,95 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     pipeline = tool_input.get("pipeline")
     rule_id = tool_input.get("rule_id")
     append = action == "add"
+
+    from visionharness.runtime.pipeline_runner import validate_event_pipeline
+
+    if pipeline is not None:
+        error = validate_event_pipeline(pipeline)
+        if error:
+            return {"error": error}
+    steps = pipeline or []
+    step_types = {step["type"] for step in steps}
+    requires_ocr = read_text or bool(ocr_include or ocr_exclude) or any(
+        keyword in name for name in classes for keyword in ("plate", "sign", "text", "label", "ocr")
+    )
+    if active_hours is not None and (
+        not isinstance(active_hours, dict)
+        or any(not _parse_hhmm(active_hours.get(key)) for key in ("start", "end"))
+    ):
+        return {"error": "active_hours requires valid start and end times."}
+    if steps and verify_prompt:
+        return {"error": "Use a vlm_verify step for visual verification when you supply a pipeline."}
+    if verify_prompt or "vlm_verify" in step_types:
+        from visionharness.runtime.vlm_verifier import is_verifier_configured
+
+        if not is_verifier_configured():
+            return {"error": "Visual verification requires a configured Gemini or Anthropic vision provider."}
+    if line_trigger:
+        if line_trigger not in ("in", "out", "both"):
+            return {"error": "line_trigger must be in, out, or both."}
+        if not worker.line_zones:
+            return {"error": "Draw a crossing line on this stream before arming a line-crossing rule."}
+        if (requires_ocr or reference_id or zone_only or zone_name or alert_on_absence or horizontal_only
+                or require_overlap_class or missing_overlap_class or min_duration_sec > 0 or min_count > 1):
+            return {"error": "These inline filters cannot be combined with a line rule. Use explicit pipeline steps for OCR, crop detection, or reference matching."}
+        if unique_tracks_only and not steps:
+            return {"error": "Per-track deduplication on a line requires a per-crossing pipeline."}
+    if zone_name:
+        if zone_name.strip().lower() not in {name.lower() for name in worker.polygon_zone_names}:
+            return {"error": f"Polygon zone '{zone_name}' does not exist on this stream."}
+        zone_only = True
+    if zone_only and not worker.polygon_zones:
+        return {"error": "Draw a polygon zone on this stream before arming a zone-only rule."}
+
+    active_classes = {name.strip().lower() for name in (worker.spec.detector.classes or [])}
+    required_classes = set(classes)
+    required_classes.update(
+        name.strip().lower() for name in (require_overlap_class, missing_overlap_class) if name
+    )
+    if active_classes and required_classes - active_classes:
+        return {"error": f"Enable these classes on the active detector first: {', '.join(sorted(required_classes - active_classes))}."}
+    if line_trigger and not steps and set(classes) != active_classes:
+        return {"error": "Crossing totals combine all enabled detector classes. Enable exactly the classes this line rule should count."}
+    if worker.model is not None:
+        names = worker.model.names
+        available = {name.lower() for name in (names.values() if isinstance(names, dict) else names)}
+        if required_classes - available:
+            return {"error": f"The active model cannot detect: {', '.join(sorted(required_classes - available))}."}
+
+    if requires_ocr or "ocr_read" in step_types:
+        from visionharness.runtime.ocr_reader import is_ocr_available
+
+        if not is_ocr_available():
+            return {"error": "OCR is unavailable. Install or enable RapidOCR before arming this rule."}
+    reference_ids = [step["reference_id"] for step in steps if step["type"] == "reference_match"]
+    if reference_id:
+        reference_ids.append(reference_id)
+    if reference_ids:
+        from visionharness.runtime.reference_matcher import load_reference_embedding
+
+        for candidate in reference_ids:
+            _, embedding = load_reference_embedding(candidate)
+            if embedding is None:
+                return {"error": f"Reference '{candidate}' is missing or unreadable."}
+    for step in steps:
+        if step["type"] != "crop_detect":
+            continue
+        model_name = step["model"].strip()
+        if not (os.path.exists(model_name) or os.path.exists(os.path.join(MODELS_CACHE_DIR, model_name))):
+            return {"error": f"Secondary detector '{model_name}' is unavailable locally. Download or select a compatible model first."}
+        from visionharness.runtime.model_pool import ModelPool
+
+        try:
+            handle = ModelPool.acquire(model_name)
+            with handle.infer_lock:
+                names = handle.model.names
+        except Exception as exc:
+            return {"error": f"Could not load secondary detector '{model_name}': {exc}"}
+        target_class = str(step.get("target_class") or "").strip().lower()
+        available = {name.lower() for name in (names.values() if isinstance(names, dict) else names)}
+        if target_class and target_class not in available:
+            return {"error": f"Secondary detector '{model_name}' does not support class '{target_class}'."}
 
     rule = worker.set_alert_rule(
         classes=classes,
@@ -387,16 +494,23 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         pipeline=pipeline,
         append=append,
         rule_id=rule_id,
+        notify=bool(tool_input.get("notify", True)),
     )
     if worker.spec:
         workspace["spec"] = worker.spec.model_dump()
     all_rules = worker.list_alert_rules()
+    limitations = []
+    if requires_ocr and "ocr_read" not in step_types:
+        limitations.append("Built-in OCR reads generic text from the first matched object crop for an alert. It does not locate plates or read each vehicle separately.")
     return {
         "status": "armed",
         "session_id": session_id,
         "rule": rule,
         "total_rules": len(all_rules),
-        "message": f"Real-time alert '{rule['rule_id']}' armed for {rule['classes']} ({len(all_rules)} active rule(s)). Snapshots and MP4 clips will appear in Alerts.",
+        "trigger_scope": "line_crossing" if line_trigger else "zone" if zone_only else "scene",
+        "output": {"destination": "Alerts", "file_export": False},
+        "limitations": limitations,
+        "message": f"Alert '{rule['rule_id']}' armed for {rule['classes']} ({len(all_rules)} active rule(s)). No event has been verified by this call.",
     }
 
 
@@ -463,10 +577,12 @@ def _set_dashboard_cards(tool_input: Dict[str, Any], workspace: Dict[str, Any]) 
 
 
 def _list_alerts(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
-    session_id = tool_input.get("session_id")
+    ocr_only = bool(tool_input.get("ocr_only", False))
+    session_id = tool_input.get("session_id") or (workspace.get("session_id") if ocr_only else None)
     object_class = tool_input.get("object_class")
     limit = int(tool_input.get("limit") or 20)
-    alerts = store_list_alerts(session_id=session_id, object_class=object_class, limit=limit)
+    alerts = store_list_alerts(session_id=session_id, object_class=object_class, limit=limit,
+                              rule_id=tool_input.get("rule_id"), ocr_only=ocr_only)
     return {"status": "success", "count": len(alerts), "alerts": alerts}
 
 
@@ -572,6 +688,11 @@ def _load_custom_model(tool_input: Dict[str, Any], workspace: Dict[str, Any]) ->
             return download_info
         local_path = download_info["local_path"]
         compatibility = download_info.get("compatibility") or {}
+
+    if tool_input.get("activate") is False:
+        if mode == "yolo_world":
+            return {"error": "YOLO-World needs live prompts. Choose a trained local or hub model for crop_detect."}
+        return {"status": "cached", "model": local_path, "mode": mode, "compatibility": compatibility}
 
     worker = LiveStreamRegistry.get(session_id)
     if worker:

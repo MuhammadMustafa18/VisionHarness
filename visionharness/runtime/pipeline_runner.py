@@ -16,15 +16,41 @@ import cv2
 import numpy as np
 
 
-def _safe_crop(frame: np.ndarray, xyxy: Optional[List[float]]) -> np.ndarray:
-    if frame is None or not xyxy or len(xyxy) < 4:
+def validate_event_pipeline(steps: Any) -> Optional[str]:
+    required_fields = {"vlm_verify": "prompt", "crop_detect": "model", "reference_match": "reference_id"}
+    fields = {
+        "vlm_verify": {"prompt", "use_crop"},
+        "crop_detect": {"model", "target_class", "conf", "require_match"},
+        "ocr_read": {"min_conf", "include", "exclude"},
+        "reference_match": {"reference_id", "threshold"},
+        "update_card": {"id", "title", "value_template", "status", "subtitle"},
+    }
+    if not isinstance(steps, list):
+        return "pipeline must be an ordered list of steps."
+    for index, step in enumerate(steps, start=1):
+        kind = step.get("type") if isinstance(step, dict) else None
+        if not isinstance(kind, str) or kind not in fields:
+            return f"Pipeline step {index} has an unsupported type: {kind!r}. Supported types: {', '.join(fields)}."
+        unknown = step.keys() - fields[kind] - {"type"}
+        if unknown:
+            return f"Pipeline step {index} ({kind}) has unsupported options: {', '.join(sorted(unknown))}."
+        field = required_fields.get(kind)
+        if field and (not isinstance(step.get(field), str) or not step[field].strip()):
+            return f"Pipeline step {index} ({kind}) requires {field}."
+    return None
+
+
+def _safe_crop(frame: np.ndarray, xyxy: Optional[List[float]]) -> Optional[np.ndarray]:
+    if xyxy is None:
         return frame
+    if frame is None or len(xyxy) < 4:
+        return None
     h, w = frame.shape[:2]
     x1, y1, x2, y2 = [int(max(0, float(v))) for v in xyxy[:4]]
     x2 = min(w, x2)
     y2 = min(h, y2)
     if x2 <= x1 + 6 or y2 <= y1 + 6:
-        return frame
+        return None
     return frame[y1:y2, x1:x2]
 
 
@@ -55,21 +81,28 @@ def run_event_pipeline(
         "trace": [],
     }
 
-    for idx, step in enumerate(steps or []):
-        if not isinstance(step, dict):
-            continue
+    error = validate_event_pipeline(steps)
+    if error:
+        ctx["trace"].append({"passed": False, "error": error})
+        return False, ctx
+    if box_xyxy is not None and ctx["crop"] is None:
+        ctx["trace"].append({"passed": False, "error": "The event crop is outside the image or too small."})
+        return False, ctx
+
+    for idx, step in enumerate(steps):
         stype = str(step.get("type") or "").strip().lower()
 
         if stype == "vlm_verify":
             from visionharness.runtime.vlm_verifier import verify_alert_frame
 
             prompt = str(step.get("prompt") or "").strip()
-            if not prompt:
-                continue
             target_img = ctx["crop"] if step.get("use_crop") else ctx["frame"]
-            _, jpg = cv2.imencode(".jpg", target_img, [cv2.IMWRITE_JPEG_QUALITY, 82])
+            encoded, jpg = cv2.imencode(".jpg", target_img, [cv2.IMWRITE_JPEG_QUALITY, 82])
+            if not encoded:
+                ctx["trace"].append({"step": idx, "type": stype, "passed": False, "error": "Could not encode the event image."})
+                return False, ctx
             verdict = verify_alert_frame(jpg.tobytes(), prompt)
-            ok = bool(verdict.get("confirmed", True))
+            ok = verdict.get("confirmed") is True and verdict.get("provider") not in ("none", "fallback")
             ctx["vlm_reason"] = str(verdict.get("reason") or "")
             ctx["trace"].append({"step": idx, "type": stype, "passed": ok, "reason": ctx["vlm_reason"]})
             if not ok:
@@ -78,7 +111,7 @@ def run_event_pipeline(
         elif stype == "crop_detect":
             from visionharness.runtime.model_pool import ModelPool
 
-            model_name = str(step.get("model") or "yolo11n.pt").strip()
+            model_name = str(step["model"]).strip()
             target_cls = str(step.get("target_class") or "").strip().lower()
             conf = float(step.get("conf") or 0.25)
             require_match = bool(step.get("require_match", True))
@@ -104,7 +137,11 @@ def run_event_pipeline(
                             best_conf = bconf
                             best_xyxy = [float(v) for v in b.xyxy[0].tolist()]
                 if best_xyxy is not None:
-                    ctx["crop"] = _safe_crop(ctx["crop"], best_xyxy)
+                    crop = _safe_crop(ctx["crop"], best_xyxy)
+                    if crop is None:
+                        ctx["trace"].append({"step": idx, "type": stype, "passed": False, "reason": "invalid_crop"})
+                        return False, ctx
+                    ctx["crop"] = crop
                     ctx["trace"].append({"step": idx, "type": stype, "passed": True, "conf": round(best_conf, 3)})
                 else:
                     ctx["trace"].append({"step": idx, "type": stype, "passed": not require_match, "reason": "no_match"})
@@ -119,8 +156,8 @@ def run_event_pipeline(
             from visionharness.runtime.ocr_reader import is_ocr_available, read_text
 
             if not is_ocr_available():
-                ctx["trace"].append({"step": idx, "type": stype, "passed": True, "warning": "ocr_unavailable"})
-                continue
+                ctx["trace"].append({"step": idx, "type": stype, "passed": False, "error": "ocr_unavailable"})
+                return False, ctx
             min_conf = float(step.get("min_conf") or 0.45)
             res = read_text(ctx["crop"], min_conf=min_conf)
             txt = str(res.get("text") or "").strip()
@@ -129,7 +166,7 @@ def run_event_pipeline(
 
             excl = [str(x).strip().upper() for x in (step.get("exclude") or []) if str(x).strip()]
             incl = [str(x).strip().upper() for x in (step.get("include") or []) if str(x).strip()]
-            passed = True
+            passed = bool(norm)
             if excl and norm and any(ex in norm for ex in excl):
                 passed = False
             elif incl and (not norm or not any(inc in norm for inc in incl)):
@@ -173,8 +210,12 @@ def run_event_pipeline(
                 }
                 try:
                     card_callback(card)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    ctx["trace"].append({"step": idx, "type": stype, "passed": False, "error": str(exc)})
+                    return False, ctx
                 ctx["trace"].append({"step": idx, "type": stype, "passed": True, "card": card})
+            else:
+                ctx["trace"].append({"step": idx, "type": stype, "passed": False, "error": "Dashboard is unavailable."})
+                return False, ctx
 
     return True, ctx
