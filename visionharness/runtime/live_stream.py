@@ -721,7 +721,31 @@ class LiveCameraWorker:
     def _frame_grabber_loop(self):
         """Continuous grabber loop with auto-reconnect and default looping for VOD/YouTube."""
         source = self._resolve_source()
+        original_source = source
+        preview_source = [source]
+        if isinstance(source, str) and os.path.isfile(source):
+            from visionharness.runtime.video_preview_cache import prepare_video_preview, preview_cache_path
+
+            max_width = int(os.getenv("VISIONHARNESS_MAX_FRAME_WIDTH", "1280"))
+            if max_width > 0:
+                try:
+                    cached = preview_cache_path(source, max_width)
+                    if cached.is_file():
+                        source = preview_source[0] = str(cached)
+                except OSError:
+                    pass
+
+            def prepare_preview():
+                preview_source[0] = prepare_video_preview(
+                    original_source, max_width, lambda: self.is_running
+                )
+
+            threading.Thread(target=prepare_preview, daemon=True).start()
         cap = self._open_capture(source)
+        if not cap.isOpened() and source != original_source:
+            cap.release()
+            source = preview_source[0] = original_source
+            cap = self._open_capture(source)
         consecutive_failures = 0
 
         while self.is_running:
@@ -738,6 +762,14 @@ class LiveCameraWorker:
             if not ret or frame is None:
                 # Loop local video files and non-live YouTube/VOD streams back to start
                 if self._is_loopable_source:
+                    if preview_source[0] != source:
+                        candidate = self._open_capture(preview_source[0])
+                        if candidate.isOpened():
+                            cap.release()
+                            cap = candidate
+                            source = preview_source[0]
+                            continue
+                        candidate.release()
                     seek_ok = cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                     if not seek_ok:
                         cap.release()
