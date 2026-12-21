@@ -62,7 +62,7 @@ def is_within_active_hours(active_hours: Optional[Dict[str, str]], now_time: Opt
     start_t = _parse_hhmm(active_hours.get("start", ""))
     end_t = _parse_hhmm(active_hours.get("end", ""))
     if start_t is None or end_t is None:
-        return True
+        return False
     cur = now_time or datetime.datetime.now().time()
     if start_t <= end_t:
         return start_t <= cur <= end_t
@@ -324,6 +324,7 @@ class LiveCameraWorker:
         pipeline: Optional[List[Dict[str, Any]]] = None,
         append: bool = False,
         rule_id: Optional[str] = None,
+        notify: bool = True,
     ) -> Dict[str, Any]:
         """Arm a real-time object detection alert rule (replace all by default, or append=True for multi-rule)."""
         norm_classes = [str(c).strip().lower() for c in classes if str(c).strip()]
@@ -366,6 +367,7 @@ class LiveCameraWorker:
             "reference_id": reference_id.strip() if isinstance(reference_id, str) and reference_id.strip() else None,
             "reference_threshold": float(reference_threshold) if reference_threshold is not None else None,
             "pipeline": [dict(s) for s in (pipeline or []) if isinstance(s, dict)],
+            "notify": bool(notify),
         }
         with self.lock:
             if not append:
@@ -598,7 +600,7 @@ class LiveCameraWorker:
                     with self.lock:
                         self._use_model_handle(handle)
             except Exception as exc:
-                print(f"[LiveCameraWorker] Failed to hot-swap model '{target_model}': {exc}")
+                raise RuntimeError(f"Failed to load detector '{target_model}': {exc}") from exc
         with self.lock:
             old_geom = (
                 [z.model_dump() for z in (self.spec.zones or [])] if self.spec else [],
@@ -766,6 +768,10 @@ class LiveCameraWorker:
 
             consecutive_failures = 0
             recovered = self._offline_notified
+            max_w = int(os.getenv("VISIONHARNESS_MAX_FRAME_WIDTH", "1280"))
+            if max_w > 0 and frame.shape[1] > max_w:
+                scale = max_w / float(frame.shape[1])
+                frame = cv2.resize(frame, (max_w, max(1, int(frame.shape[0] * scale))), interpolation=cv2.INTER_AREA)
             with self.lock:
                 now_cap = time.time()
                 self.last_raw_frame = frame
@@ -1313,8 +1319,12 @@ class LiveCameraWorker:
             prev_out = self.out_count
             total_in = 0
             total_out = 0
+            crossed_in = np.zeros(len(detections), dtype=bool)
+            crossed_out = np.zeros(len(detections), dtype=bool)
             for lz in self.line_zones:
-                lz.trigger(detections=detections)
+                line_in, line_out = lz.trigger(detections=detections)
+                crossed_in |= line_in
+                crossed_out |= line_out
                 total_in += int(getattr(lz, "in_count", 0))
                 total_out += int(getattr(lz, "out_count", 0))
             delta_in = max(0, total_in - prev_in)
@@ -1386,7 +1396,24 @@ class LiveCameraWorker:
                     continue
 
                 lt = rule.get("line_trigger")
-                if lt and self.line_zones:
+                if lt:
+                    if not self.line_zones:
+                        continue
+                    if rule.get("pipeline"):
+                        crossed_tracks = (crossed_in if lt == "in" else crossed_out if lt == "out"
+                                          else crossed_in | crossed_out)
+                        if detections.tracker_id is None or detections.class_id is None:
+                            continue
+                        for index in np.flatnonzero(crossed_tracks):
+                            track_id = int(detections.tracker_id[index])
+                            class_name = str(model_names.get(int(detections.class_id[index]), primary_cls)).lower()
+                            if track_id < 0 or class_name not in rule["classes"]:
+                                continue
+                            self._trigger_rule_alert(
+                                rule, st, [class_name], 1, now_ts, get_alert_frame(),
+                                track_ids=[track_id], raw_frame=raw, box_xyxy=detections.xyxy[index].tolist(),
+                            )
+                        continue
                     crossed = (
                         (lt in ("in", "both") and delta_in > 0)
                         or (lt in ("out", "both") and delta_out > 0)
@@ -1405,6 +1432,8 @@ class LiveCameraWorker:
                 min_cnt = max(1, int(rule.get("min_count", 1)))
                 absence_mode = bool(rule.get("alert_on_absence", False))
                 req_zone = (rule.get("zone_name") or "").strip().lower()
+                if (req_zone and req_zone not in zone_masks) or (rule.get("zone_only") and not self.polygon_zones):
+                    continue
                 if req_zone and req_zone in zone_masks:
                     active_zone_mask = zone_masks[req_zone]
                     use_zone_mask = True
@@ -1599,6 +1628,9 @@ class LiveCameraWorker:
         """Handle composable n8n-style event pipelines or two-stage VLM verification before committing an alert."""
         pipeline_steps = rule.get("pipeline") or []
         if pipeline_steps:
+            if rule.get("line_trigger") and box_xyxy is not None:
+                self._queue_crossing_pipeline(rule, st, detected_classes, now_ts, annotated, track_ids, raw_frame, box_xyxy)
+                return
             if st.get("verifying"):
                 return
             st["verifying"] = True
@@ -1642,6 +1674,7 @@ class LiveCameraWorker:
                             ann_copy,
                             track_ids=track_ids,
                             vlm_reason=ctx.get("vlm_reason") or None,
+                            ocr_text=ctx.get("ocr_text") or None,
                         )
                     else:
                         st["last_alert_time"] = time.time() - max(0.0, float(rule.get("cooldown_sec", 15.0)) - 5.0)
@@ -1656,14 +1689,17 @@ class LiveCameraWorker:
             if st.get("verifying"):
                 return
             st["verifying"] = True
-            _, jpg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 82])
+            encoded, jpg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 82])
+            if not encoded:
+                st["verifying"] = False
+                return
             jpg_bytes = jpg.tobytes()
             frame_copy = annotated.copy()
 
             def _vlm_task() -> None:
                 try:
                     verdict = verify_alert_frame(jpg_bytes, verify_prompt)
-                    if verdict.get("confirmed", True):
+                    if verdict.get("confirmed") is True:
                         self._commit_rule_alert(
                             rule,
                             st,
@@ -1684,6 +1720,65 @@ class LiveCameraWorker:
 
         self._commit_rule_alert(rule, st, detected_classes, count, now_ts, annotated, track_ids=track_ids)
 
+    def _queue_crossing_pipeline(self, rule, state, classes, timestamp, annotated, track_ids, raw, box):
+        rule_id = rule["rule_id"]
+        track_id = track_ids[0]
+        with self.lock:
+            if self._rule_states.get(rule_id) is not state:
+                return
+            queue = state.setdefault("crossing_queue", deque())
+            pending = state.setdefault("crossing_pending", set())
+            if rule.get("unique_tracks_only") and (track_id in state["track_alerted"] or track_id in pending):
+                return
+            if len(queue) >= 24:
+                state["crossing_dropped"] = state.get("crossing_dropped", 0) + 1
+                return
+            queue.append((classes, timestamp, annotated, track_id, raw, box))
+            pending.add(track_id)
+            if state["verifying"]:
+                return
+            state["verifying"] = True
+
+        def drain():
+            from visionharness.runtime.pipeline_runner import run_event_pipeline
+
+            while True:
+                with self.lock:
+                    if not self.is_running or self._rule_states.get(rule_id) is not state or not queue:
+                        queue.clear()
+                        pending.clear()
+                        state["verifying"] = False
+                        return
+                    event_classes, event_time, snapshot, event_track, frame, coordinates = queue.popleft()
+                try:
+                    passed, result = run_event_pipeline(
+                        rule["pipeline"], frame=frame, box_xyxy=coordinates,
+                        rule_label=rule["label"], detected_classes=event_classes,
+                        card_callback=lambda card: self.set_dashboard_cards(
+                            [existing for existing in self.dashboard_cards if existing.get("id") != card["id"]] + [card]
+                        ),
+                    )
+                    with self.lock:
+                        still_armed = self.is_running and self._rule_states.get(rule_id) is state
+                    if passed and still_armed:
+                        text = result.get("ocr_text") or None
+                        if text:
+                            self.last_ocr_text = text
+                            self.last_ocr_ts = time.time()
+                        self._commit_rule_alert(
+                            rule, state, event_classes, 1, event_time, snapshot,
+                            track_ids=[event_track], vlm_reason=result.get("vlm_reason") or None, ocr_text=text,
+                        )
+                        if rule.get("unique_tracks_only"):
+                            state["track_alerted"].add(event_track)
+                except Exception as exc:
+                    print(f"[CrossingPipeline] Rule {rule_id} failed: {exc}")
+                finally:
+                    with self.lock:
+                        pending.discard(event_track)
+
+        threading.Thread(target=drain, daemon=True).start()
+
     def _commit_rule_alert(
         self,
         rule: Dict[str, Any],
@@ -1694,6 +1789,7 @@ class LiveCameraWorker:
         annotated: np.ndarray,
         track_ids: Optional[List[int]] = None,
         vlm_reason: Optional[str] = None,
+        ocr_text: Optional[str] = None,
     ) -> None:
         """Persist snapshot, start pre/post MP4 clip recording, dispatch notifications, and enforce max_alerts."""
         st["last_alert_time"] = now_ts
@@ -1701,7 +1797,7 @@ class LiveCameraWorker:
         st["first_seen_time"] = None
         os.makedirs(ALERTS_DIR, exist_ok=True)
         ts_ms = int(now_ts * 1000)
-        snap_name = f"alert_{self.session_id}_{ts_ms}.jpg"
+        snap_name = f"alert_{self.session_id}_{ts_ms}_{uuid.uuid4().hex[:8]}.jpg"
         snap_path = os.path.join(ALERTS_DIR, snap_name)
         cv2.imwrite(snap_path, annotated, [cv2.IMWRITE_JPEG_QUALITY, 85])
         event = add_alert(
@@ -1716,8 +1812,10 @@ class LiveCameraWorker:
             rule_id=rule.get("rule_id"),
             vlm_reason=vlm_reason,
             track_ids=track_ids or [],
+            ocr_text=ocr_text,
         )
-        dispatch_alert_notifications(event)
+        if rule.get("notify", True):
+            dispatch_alert_notifications(event)
 
         if rule.get("record_clip", True):
             with self.lock:
@@ -1754,7 +1852,7 @@ class LiveCameraWorker:
             if first is None:
                 return
             h, w = first.shape[:2]
-            clip_name = f"clip_{self.session_id}_{ts_ms}.mp4"
+            clip_name = f"clip_{alert_id}.mp4"
             clip_path = os.path.join(ALERTS_DIR, clip_name)
             clip_fps = 5.5
             fourcc = cv2.VideoWriter_fourcc(*"avc1")
@@ -1885,6 +1983,7 @@ class LiveCameraWorker:
                 "last_ocr_text": self.last_ocr_text,
                 "dashboard_cards": list(self.dashboard_cards),
                 "rules_count": len(self.alert_rules),
+                "crossing_pipeline_dropped": sum(state.get("crossing_dropped", 0) for state in self._rule_states.values()),
                 "alert_rules": list(self.alert_rules),
                 "total_entered": self.total_entered,
                 "current_inside": self.current_inside,
