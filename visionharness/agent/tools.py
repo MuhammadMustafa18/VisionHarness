@@ -385,6 +385,13 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     if action not in ("set", "add", "validate", "preview"):
         return {"error": f"Unsupported alert rule action '{action}'."}
 
+    if tool_input.get("pipeline") and (
+        tool_input.get("per_track") or tool_input.get("line_trigger")
+    ) and not tool_input.get("classes"):
+        return {
+            "error": "An object pipeline requires explicit trigger classes. Supply the classes of the objects whose crops should enter the pipeline.",
+            "active_classes": worker.spec.detector.classes,
+        }
     classes = tool_input.get("classes") or worker.spec.detector.classes
     if isinstance(classes, str):
         classes = [c.strip() for c in classes.split(",") if c.strip()]

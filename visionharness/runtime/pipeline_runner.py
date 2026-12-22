@@ -77,6 +77,10 @@ def validate_event_pipeline(steps: Any, depth: int = 0) -> Optional[str]:
             field_type = CONDITION_FIELDS.get(field) if isinstance(field, str) else None
             if field_type is str:
                 operators, valid_value = ("eq", "contains"), isinstance(value, str)
+                if field == "ocr_text":
+                    operators += ("alnum_eq",)
+                    if op == "alnum_eq":
+                        valid_value = valid_value and any(char.isalnum() for char in value)
             elif field_type is bool:
                 operators, valid_value = ("eq",), type(value) is bool
             else:
@@ -97,6 +101,10 @@ def validate_event_pipeline(steps: Any, depth: int = 0) -> Optional[str]:
 def _matches_condition(actual, expected, operator):
     if isinstance(actual, str):
         actual, expected = actual.strip().casefold(), expected.strip().casefold()
+    if operator == "alnum_eq":
+        actual = "".join(char for char in actual if char.isalnum())
+        expected = "".join(char for char in expected if char.isalnum())
+        return bool(actual) and actual == expected
     if operator == "contains":
         return bool(expected) and expected in actual
     if operator == "gte":

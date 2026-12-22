@@ -28,7 +28,7 @@ Example pipeline for reading every plate and alerting on one. The model path and
   {
     "type": "if",
     "field": "ocr_text",
-    "op": "eq",
+    "op": "alnum_eq",
     "value": "ABC123",
     "then": [{"type": "emit_alert"}]
   }

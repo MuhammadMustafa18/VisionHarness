@@ -29,6 +29,11 @@ class LiveWorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(workflow_runs, "DATA_DIR", tmp), (
             patch("visionharness.agent.tools.LiveStreamRegistry.get", return_value=worker)
         ), patch("visionharness.runtime.live_stream.update_live_alert_rules"):
+            implicit = _set_alert_rule(
+                {"action": "add", "per_track": True, "pipeline": [{"type": "log_event"}]},
+                {"session_id": "camera-test"},
+            )
+            self.assertIn("explicit trigger classes", implicit["error"])
             saved = _set_alert_rule({"action": "save_draft", **plan}, {"session_id": "camera-test"})
             draft = {"draft_id": saved["draft_id"]}
             self.assertEqual(_set_alert_rule({"action": "get_draft", **draft}, {"session_id": "camera-test"})["config"], plan)
@@ -107,6 +112,12 @@ class LiveWorkflowTests(unittest.TestCase):
         self.assertTrue(repeat["emit_alert"])
         self.assertFalse(expired["emit_alert"])
         self.assertFalse(other_track["emit_alert"])
+
+    def test_plate_comparison_ignores_separators_but_requires_full_match(self):
+        from visionharness.runtime.pipeline_runner import _matches_condition
+
+        self.assertTrue(_matches_condition("W 1771 TX", "W#1771TX", "alnum_eq"))
+        self.assertFalse(_matches_condition("W 1771 TX4", "W#1771TX", "alnum_eq"))
 
     def test_failed_alert_preserves_workflow_log(self):
         worker = LiveCameraWorker("camera-test", "demo.mp4")

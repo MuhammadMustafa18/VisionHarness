@@ -143,7 +143,7 @@ class ToolRegistry:
                         "limit": {"type": "integer", "description": "Number of recent runs to return (default 10, max 100)."},
                         "filename": {"type": "string", "description": "Optional CSV basename for export_logs, e.g. plates.csv."},
                         "rule_id": {"type": "string", "description": "Optional rule ID (required when action='remove')"},
-                        "classes": {"type": "array", "items": {"type": "string"}, "description": "Class names to alert on, e.g. ['person'], ['car'], ['umbrella']"},
+                        "classes": {"type": "array", "items": {"type": "string"}, "description": "Explicit trigger object classes for per-track or crossing pipelines, such as ['car'] for a vehicle crop pipeline."},
                         "cooldown_sec": {"type": "number", "description": "Minimum seconds between alerts (default 10)"},
                         "min_confidence": {"type": "number", "description": "Minimum detection confidence 0.1-0.99 (default 0.55)"},
                         "min_consecutive_frames": {"type": "integer", "description": "Consecutive frames required before firing alert (default 3)"},
