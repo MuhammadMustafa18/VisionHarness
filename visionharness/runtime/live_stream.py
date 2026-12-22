@@ -1770,7 +1770,6 @@ class LiveCameraWorker:
             if rule.get("per_track") and not rule.get("line_trigger"):
                 if timestamp - attempts.get(track_id, 0) < rule["cooldown_sec"]:
                     return
-                return
             if len(queue) >= 24:
                 state["crossing_dropped"] = state.get("crossing_dropped", 0) + 1
                 return

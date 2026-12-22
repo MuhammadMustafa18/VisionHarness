@@ -51,7 +51,10 @@ class LiveWorkflowTests(unittest.TestCase):
     def test_two_queued_tracks_keep_separate_crops_logs_and_alerts(self):
         worker = LiveCameraWorker("camera-test", "demo.mp4")
         worker.is_running = True
-        rule = {"rule_id": "plates", "label": "Plate watch", "pipeline": plate_workflow(), "unique_tracks_only": True}
+        rule = {
+            "rule_id": "plates", "label": "Plate watch", "pipeline": plate_workflow(),
+            "unique_tracks_only": True, "per_track": True, "cooldown_sec": 2,
+        }
         state = worker._new_rule_state()
         worker._rule_states[rule["rule_id"]] = state
         frame = np.zeros((32, 64, 3), dtype=np.uint8)
