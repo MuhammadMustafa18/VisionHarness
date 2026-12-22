@@ -949,6 +949,7 @@ def _resume_saved_live_streams():
                         reference_id=rule.get("reference_id"),
                         reference_threshold=rule.get("reference_threshold"),
                         pipeline=rule.get("pipeline"),
+                        per_track=bool(rule.get("per_track", False)),
                         notify=bool(rule.get("notify", True)),
                         append=(idx_r > 0),
                         rule_id=rule.get("rule_id"),

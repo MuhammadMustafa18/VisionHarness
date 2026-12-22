@@ -322,6 +322,7 @@ class LiveCameraWorker:
         reference_id: Optional[str] = None,
         reference_threshold: Optional[float] = None,
         pipeline: Optional[List[Dict[str, Any]]] = None,
+        per_track: bool = False,
         append: bool = False,
         rule_id: Optional[str] = None,
         notify: bool = True,
@@ -360,13 +361,14 @@ class LiveCameraWorker:
             "unique_tracks_only": bool(unique_tracks_only),
             "require_overlap_class": require_overlap_class.strip().lower() if isinstance(require_overlap_class, str) and require_overlap_class.strip() else None,
             "missing_overlap_class": missing_overlap_class.strip().lower() if isinstance(missing_overlap_class, str) and missing_overlap_class.strip() else None,
-            "read_text": bool(read_text) or auto_ocr or bool(norm_exclude) or bool(norm_include),
+            "read_text": not pipeline and (bool(read_text) or auto_ocr or bool(norm_exclude) or bool(norm_include)),
             "ocr_exclude": norm_exclude,
             "ocr_include": norm_include,
             "horizontal_only": bool(horizontal_only),
             "reference_id": reference_id.strip() if isinstance(reference_id, str) and reference_id.strip() else None,
             "reference_threshold": float(reference_threshold) if reference_threshold is not None else None,
             "pipeline": [dict(s) for s in (pipeline or []) if isinstance(s, dict)],
+            "per_track": bool(per_track),
             "notify": bool(notify),
         }
         with self.lock:
@@ -1479,6 +1481,7 @@ class LiveCameraWorker:
                 matched: List[str] = []
                 matched_tids: List[int] = []
                 matched_boxes: List[Any] = []
+                matched_tracks = {}
                 unique_only = bool(rule.get("unique_tracks_only", False))
                 req_ov = rule.get("require_overlap_class")
                 miss_ov = rule.get("missing_overlap_class")
@@ -1547,8 +1550,23 @@ class LiveCameraWorker:
                             matched_boxes.append(xyxys[idx_d])
                             if tid_int is not None:
                                 matched_tids.append(tid_int)
+                                matched_tracks[tid_int] = (cname, xyxys[idx_d])
 
                 min_dur = float(rule.get("min_duration_sec", 0.0))
+
+                if rule.get("per_track") and rule.get("pipeline"):
+                    observations = st.setdefault("observations", {})
+                    for tid in list(observations):
+                        if tid not in matched_tracks:
+                            observations.pop(tid)
+                    for tid, (name, box) in matched_tracks.items():
+                        started, frames = observations.get(tid, (now_ts, 0))
+                        observations[tid] = (started, frames + 1)
+                        if frames + 1 >= min_frames and now_ts - started >= min_dur:
+                            self._queue_track_pipeline(
+                                rule, st, [name], now_ts, get_alert_frame(), [tid], raw, box.tolist(),
+                            )
+                    continue
 
                 # Per-track dwell time evaluation when tracking individual objects (min_duration_sec > 0, min_count == 1, non-absence)
                 if min_dur > 0.0 and not absence_mode and min_cnt == 1 and matched_tids:
@@ -1661,7 +1679,7 @@ class LiveCameraWorker:
         pipeline_steps = rule.get("pipeline") or []
         if pipeline_steps:
             if rule.get("line_trigger") and box_xyxy is not None:
-                self._queue_crossing_pipeline(rule, st, detected_classes, now_ts, annotated, track_ids, raw_frame, box_xyxy)
+                self._queue_track_pipeline(rule, st, detected_classes, now_ts, annotated, track_ids, raw_frame, box_xyxy)
                 return
             if st.get("verifying"):
                 return
@@ -1690,26 +1708,10 @@ class LiveCameraWorker:
                         count=count,
                         card_callback=_upsert_card,
                     )
-                    if ctx.get("ocr_text"):
-                        self.last_ocr_text = str(ctx["ocr_text"])
-                        self.last_ocr_ts = time.time()
-                    if passed:
-                        enriched_rule = dict(rule)
-                        if ctx.get("ocr_text") and ctx["ocr_text"] not in str(enriched_rule.get("label") or ""):
-                            enriched_rule["label"] = f"{enriched_rule.get('label', 'Alert')} — [{ctx['ocr_text']}]"
-                        self._commit_rule_alert(
-                            enriched_rule,
-                            st,
-                            detected_classes,
-                            count,
-                            now_ts,
-                            ann_copy,
-                            track_ids=track_ids,
-                            vlm_reason=ctx.get("vlm_reason") or None,
-                            ocr_text=ctx.get("ocr_text") or None,
-                        )
-                    else:
-                        st["last_alert_time"] = time.time() - max(0.0, float(rule.get("cooldown_sec", 15.0)) - 5.0)
+                    self._finish_pipeline(rule, st, detected_classes, count, now_ts, ann_copy, track_ids, passed, ctx)
+                    st["last_alert_time"] = now_ts
+                except Exception as exc:
+                    self._record_pipeline_error(rule, now_ts, track_ids, detected_classes, count, exc)
                 finally:
                     st["verifying"] = False
 
@@ -1752,7 +1754,7 @@ class LiveCameraWorker:
 
         self._commit_rule_alert(rule, st, detected_classes, count, now_ts, annotated, track_ids=track_ids)
 
-    def _queue_crossing_pipeline(self, rule, state, classes, timestamp, annotated, track_ids, raw, box):
+    def _queue_track_pipeline(self, rule, state, classes, timestamp, annotated, track_ids, raw, box):
         rule_id = rule["rule_id"]
         track_id = track_ids[0]
         with self.lock:
@@ -1760,12 +1762,23 @@ class LiveCameraWorker:
                 return
             queue = state.setdefault("crossing_queue", deque())
             pending = state.setdefault("crossing_pending", set())
-            if rule.get("unique_tracks_only") and (track_id in state["track_alerted"] or track_id in pending):
+            if track_id in pending:
+                return
+            if rule.get("unique_tracks_only") and track_id in state["track_alerted"]:
+                return
+            attempts = state.setdefault("track_attempts", {})
+            if rule.get("per_track") and not rule.get("line_trigger"):
+                if timestamp - attempts.get(track_id, 0) < rule["cooldown_sec"]:
+                    return
                 return
             if len(queue) >= 24:
                 state["crossing_dropped"] = state.get("crossing_dropped", 0) + 1
                 return
             queue.append((classes, timestamp, annotated, track_id, raw, box))
+            if rule.get("per_track") and not rule.get("line_trigger"):
+                attempts[track_id] = timestamp
+                if len(attempts) > 5000:
+                    attempts.pop(next(iter(attempts)))
             pending.add(track_id)
             if state["verifying"]:
                 return
@@ -1790,26 +1803,50 @@ class LiveCameraWorker:
                             [existing for existing in self.dashboard_cards if existing.get("id") != card["id"]] + [card]
                         ),
                     )
-                    with self.lock:
-                        still_armed = self.is_running and self._rule_states.get(rule_id) is state
-                    if passed and still_armed:
-                        text = result.get("ocr_text") or None
-                        if text:
-                            self.last_ocr_text = text
-                            self.last_ocr_ts = time.time()
-                        self._commit_rule_alert(
-                            rule, state, event_classes, 1, event_time, snapshot,
-                            track_ids=[event_track], vlm_reason=result.get("vlm_reason") or None, ocr_text=text,
-                        )
-                        if rule.get("unique_tracks_only"):
-                            state["track_alerted"].add(event_track)
+                    completed = self._finish_pipeline(
+                        rule, state, event_classes, 1, event_time, snapshot, [event_track], passed, result,
+                    )
+                    if completed and rule.get("unique_tracks_only"):
+                        state["track_alerted"].add(event_track)
+                        if len(state["track_alerted"]) > 5000:
+                            state["track_alerted"].clear()
                 except Exception as exc:
-                    print(f"[CrossingPipeline] Rule {rule_id} failed: {exc}")
+                    self._record_pipeline_error(rule, event_time, [event_track], event_classes, 1, exc)
                 finally:
                     with self.lock:
                         pending.discard(event_track)
 
         threading.Thread(target=drain, daemon=True).start()
+
+    def _record_pipeline_error(self, rule, timestamp, track_ids, classes, count, exc):
+        from visionharness.core.workflow_runs import record_run
+
+        print(f"[Workflow] Rule {rule['rule_id']} failed: {exc}")
+        try:
+            record_run(self.session_id, rule, timestamp, track_ids, classes, count, "error",
+                       {"trace": [{"error": str(exc)}]})
+        except Exception as store_error:
+            print(f"[Workflow] Could not journal failure: {store_error}")
+
+    def _finish_pipeline(self, rule, state, classes, count, timestamp, snapshot, track_ids, passed, result):
+        from visionharness.core.workflow_runs import record_run
+
+        with self.lock:
+            if not self.is_running or self._rule_states.get(rule["rule_id"]) is not state:
+                return False
+        text = result.get("ocr_text") or None
+        if text:
+            self.last_ocr_text = text
+            self.last_ocr_ts = time.time()
+        alert_id = None
+        if passed and (result.get("legacy_alert") or result.get("emit_alert")):
+            alert_id = self._commit_rule_alert(
+                rule, state, classes, count, timestamp, snapshot, track_ids=track_ids,
+                vlm_reason=result.get("vlm_reason") or None, ocr_text=text,
+            )
+        record_run(self.session_id, rule, timestamp, track_ids, classes, count,
+                   "completed" if passed else "filtered", result, alert_id=alert_id)
+        return bool(alert_id or result.get("logs"))
 
     def _commit_rule_alert(
         self,
@@ -1822,8 +1859,8 @@ class LiveCameraWorker:
         track_ids: Optional[List[int]] = None,
         vlm_reason: Optional[str] = None,
         ocr_text: Optional[str] = None,
-    ) -> None:
-        """Persist snapshot, start pre/post MP4 clip recording, dispatch notifications, and enforce max_alerts."""
+    ) -> str:
+        """Persist an alert and return its ID."""
         st["last_alert_time"] = now_ts
         st["consecutive_hits"] = 0
         st["first_seen_time"] = None
@@ -1863,6 +1900,7 @@ class LiveCameraWorker:
         max_a = rule.get("max_alerts")
         if max_a and st["alerts_fired"] >= max_a:
             self.remove_alert_rule(rule.get("rule_id", ""))
+        return event["id"]
 
     def _record_alert_clip(self, alert_id: str, ts_ms: int, pre_frames: list, post_sec: float = 7.0) -> None:
         """Collect ~7s of post-event frames and encode a pre+post MP4 clip for the alert."""

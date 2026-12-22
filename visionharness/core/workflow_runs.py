@@ -1,0 +1,91 @@
+"""Persistent event traces and structured workflow logs."""
+
+import csv
+import json
+import os
+import sqlite3
+import time
+import uuid
+from contextlib import closing
+
+from visionharness.core.alert_store import ALERTS_DIR, DATA_DIR
+
+
+def _connect():
+    os.makedirs(DATA_DIR, exist_ok=True)
+    db = sqlite3.connect(os.path.join(DATA_DIR, "workflow_runs.sqlite3"), timeout=10)
+    db.execute("""CREATE TABLE IF NOT EXISTS runs (
+        id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, rule_id TEXT NOT NULL,
+        timestamp REAL NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL
+    )""")
+    db.execute("CREATE INDEX IF NOT EXISTS runs_by_rule ON runs(session_id, rule_id, id)")
+    return db
+
+
+def record_run(session_id, rule, event_time, track_ids, classes, count, status, result, alert_id=None):
+    payload = {
+        "label": rule.get("label"),
+        "track_ids": list(track_ids or []),
+        "classes": list(classes),
+        "count": count,
+        "zone": rule.get("zone_name"),
+        "trigger": rule.get("line_trigger") or ("zone" if rule.get("zone_only") else "scene"),
+        "logs": result.get("logs", []),
+        "trace": result.get("trace", []),
+        "alert_id": alert_id,
+        "finished_at": time.time(),
+    }
+    with closing(_connect()) as db, db:
+        db.execute(
+            "INSERT INTO runs(session_id, rule_id, timestamp, status, payload) VALUES (?, ?, ?, ?, ?)",
+            (session_id, rule["rule_id"], event_time, status, json.dumps(payload)),
+        )
+
+
+def _query(session_id, rule_id):
+    return (
+        "SELECT id, rule_id, timestamp, status, payload FROM runs WHERE session_id = ?"
+        + (" AND rule_id = ?" if rule_id else ""),
+        (session_id, rule_id) if rule_id else (session_id,),
+    )
+
+
+def list_runs(session_id, rule_id=None, limit=20):
+    with closing(_connect()) as db:
+        sql, args = _query(session_id, rule_id)
+        rows = db.execute(sql + " ORDER BY id DESC LIMIT ?", (*args, limit))
+        return [
+            {"id": run_id, "rule_id": rule, "timestamp": ts, "status": status, **json.loads(payload)}
+            for run_id, rule, ts, status, payload in rows
+        ]
+
+
+def export_logs(session_id, rule_id):
+    name = f"workflow-logs-{uuid.uuid4().hex}.csv"
+    path = os.path.join(ALERTS_DIR, name)
+    count = 0
+    os.makedirs(ALERTS_DIR, exist_ok=True)
+    with closing(_connect()) as db:
+        sql, args = _query(session_id, rule_id)
+        try:
+            with open(path, "x", encoding="utf-8-sig", newline="") as output:
+                writer = csv.writer(output)
+                writer.writerow(["run_id", "rule_id", "timestamp_utc", "track_ids", "classes", "label", "ocr_text", "reference", "reference_score", "verification"])
+                for run_id, rule, timestamp, _, raw in db.execute(sql + " ORDER BY id", args):
+                    event = json.loads(raw)
+                    for log in event["logs"]:
+                        values = [
+                            run_id, rule, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(timestamp)),
+                            ",".join(map(str, event["track_ids"])), ",".join(event["classes"]),
+                            log["label"], log["ocr_text"], log["ref_name"], log["ref_score"], log["vlm_reason"],
+                        ]
+                        writer.writerow([
+                            "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@"))
+                            else value for value in values
+                        ])
+                        count += 1
+        except Exception:
+            if os.path.isfile(path):
+                os.unlink(path)
+            raise
+    return {"path": os.path.abspath(path), "url": f"/output/alerts/{name}", "rows": count}
