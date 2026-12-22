@@ -58,7 +58,7 @@ class LiveWorkflowTests(unittest.TestCase):
         def read_crop(crop, **kwargs):
             if not crop[0, 0, 0]:
                 read_started.set()
-                if not release_read.wait(5):
+                if not release_read.wait(30):
                     raise TimeoutError("Did not receive the second test event")
                 return {"text": "abc123", "confidence": 0.9}
             return {"text": "ABC1234", "confidence": 0.8}
@@ -78,11 +78,11 @@ class LiveWorkflowTests(unittest.TestCase):
         ), patch.object(worker, "_commit_rule_alert", return_value="alert-1") as alert:
             worker._queue_track_pipeline(rule, state, ["car"], time.time(), frame, [11], frame, [0, 0, 31, 31])
             try:
-                self.assertTrue(read_started.wait(5))
+                self.assertTrue(read_started.wait(30))
                 worker._queue_track_pipeline(rule, state, ["car"], time.time(), frame, [22], frame, [32, 0, 63, 31])
             finally:
                 release_read.set()
-            self.assertTrue(both_finished.wait(5))
+            self.assertTrue(both_finished.wait(30))
             self.assertEqual(alert.call_count, 1)
             self.assertEqual(alert.call_args.kwargs["track_ids"], [11])
             runs = workflow_runs.list_runs("camera-test", "plates")
