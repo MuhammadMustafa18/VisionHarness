@@ -89,6 +89,7 @@ services/whatsapp-bridge/auth_info_baileys/
 
 # Runtime / local junk
 sessions/
+workflow_runs.sqlite3*
 vps-data/
 images/
 .agents/skills/
