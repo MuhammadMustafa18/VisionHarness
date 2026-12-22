@@ -1,6 +1,7 @@
 """Evaluate a bounded workflow against a single frozen live event."""
 
 from collections import deque
+import math
 from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
@@ -11,12 +12,15 @@ CONDITION_FIELDS = {
     "vlm_reason": str, "crop_detected": bool,
 }
 ACTION_TYPES = {"log_event", "emit_alert"}
+BRANCH_TYPES = {"if", "if_recent"}
+TRACK_STATE_TYPES = {"remember", "if_recent"}
+MAX_TRACK_MEMORY_SECONDS = 3600
 
 
 def iter_pipeline_steps(steps):
     for step in steps:
         yield step
-        if step["type"] == "if":
+        if step["type"] in BRANCH_TYPES:
             yield from iter_pipeline_steps(step["then"])
             yield from iter_pipeline_steps(step.get("else", []))
 
@@ -32,6 +36,8 @@ def validate_event_pipeline(steps: Any, depth: int = 0) -> Optional[str]:
         "if": {"field", "op", "value", "then", "else"},
         "log_event": {"label"},
         "emit_alert": set(),
+        "remember": {"key"},
+        "if_recent": {"key", "seconds", "then", "else"},
     }
     if not isinstance(steps, list) or len(steps) > 32 or depth > 4:
         return "Pipeline blocks must be lists of at most 32 steps, with at most four nested branches."
@@ -58,6 +64,14 @@ def validate_event_pipeline(steps: Any, depth: int = 0) -> Optional[str]:
                 return f"Pipeline step {index} requires a boolean for {key}."
         if kind == "log_event" and "label" in step and not isinstance(step["label"], str):
             return f"Pipeline step {index} requires a string label."
+        if kind in TRACK_STATE_TYPES:
+            key = step.get("key")
+            if not isinstance(key, str) or not key.strip() or len(key) > 64:
+                return f"Pipeline step {index} requires a memory key of 1 to 64 characters."
+        if kind == "if_recent":
+            seconds = step.get("seconds")
+            if type(seconds) not in (int, float) or not 0 < seconds <= MAX_TRACK_MEMORY_SECONDS:
+                return f"Pipeline step {index} requires a lookback of up to {MAX_TRACK_MEMORY_SECONDS} seconds."
         if kind == "if":
             field, op, value = step.get("field"), step.get("op"), step.get("value")
             field_type = CONDITION_FIELDS.get(field) if isinstance(field, str) else None
@@ -66,9 +80,11 @@ def validate_event_pipeline(steps: Any, depth: int = 0) -> Optional[str]:
             elif field_type is bool:
                 operators, valid_value = ("eq",), type(value) is bool
             else:
-                operators, valid_value = ("eq", "gte", "lte"), type(value) in (int, float)
+                operators = ("eq", "gte", "lte")
+                valid_value = type(value) is int or (type(value) is float and math.isfinite(value))
             if field_type is None or op not in operators or not valid_value:
                 return f"Pipeline step {index} has an invalid condition field, operator, or value."
+        if kind in BRANCH_TYPES:
             for branch in ("then", "else"):
                 error = validate_event_pipeline(step.get(branch, [] if branch == "else" else None), depth + 1)
                 if error:
@@ -112,6 +128,8 @@ def run_event_pipeline(
     detected_classes: Optional[List[str]] = None,
     count: int = 1,
     card_callback=None,
+    event_timestamp: Optional[float] = None,
+    track_memory: Optional[Dict[str, float]] = None,
 ) -> Tuple[bool, Dict[str, Any]]:
     """Run composable steps sequentially on a frozen event frame/crop.
 
@@ -133,6 +151,7 @@ def run_event_pipeline(
         "trace": [],
         "logs": [],
         "emit_alert": False,
+        "track_memory": dict(track_memory or {}),
     }
 
     error = validate_event_pipeline(steps)
@@ -151,11 +170,25 @@ def run_event_pipeline(
         step = remaining.popleft()
         stype = str(step.get("type") or "").strip().lower()
 
-        if stype == "if":
-            matched = _matches_condition(ctx[step["field"]], step["value"], step["op"])
+        if stype in BRANCH_TYPES:
+            if stype == "if":
+                matched = _matches_condition(ctx[step["field"]], step["value"], step["op"])
+            else:
+                remembered = (track_memory or {}).get(step["key"])
+                matched = (
+                    remembered is not None and event_timestamp is not None
+                    and 0 <= event_timestamp - remembered <= step["seconds"]
+                )
             branch = "then" if matched else "else"
             ctx["trace"].append({"step": idx, "type": stype, "branch": branch})
             remaining.extendleft(reversed(step.get(branch, [])))
+
+        elif stype == "remember":
+            if event_timestamp is None:
+                ctx["trace"].append({"step": idx, "type": stype, "error": "Track timestamp unavailable."})
+                return False, ctx
+            ctx["track_memory"][step["key"]] = event_timestamp
+            ctx["trace"].append({"step": idx, "type": stype, "key": step["key"]})
 
         elif stype == "log_event":
             ctx["logs"].append({

@@ -390,7 +390,7 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     rule_id = tool_input.get("rule_id")
     append = action == "add"
 
-    from visionharness.runtime.pipeline_runner import ACTION_TYPES, iter_pipeline_steps, validate_event_pipeline
+    from visionharness.runtime.pipeline_runner import ACTION_TYPES, TRACK_STATE_TYPES, iter_pipeline_steps, validate_event_pipeline
 
     if pipeline is not None:
         error = validate_event_pipeline(pipeline)
@@ -403,6 +403,8 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     ))
     if per_track and (not steps or min_count != 1 or alert_on_absence):
         return {"error": "per_track requires a pipeline and an individual-object trigger."}
+    if step_types & TRACK_STATE_TYPES and (not (per_track or line_trigger) or unique_tracks_only):
+        return {"error": "Track memory requires repeated events for an individual track. Enable per_track or a line trigger and leave unique_tracks_only off."}
     if steps and requires_ocr:
         return {"error": "Use ocr_read inside the pipeline instead of combining it with inline OCR settings."}
     if active_hours is not None and (

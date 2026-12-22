@@ -1785,7 +1785,7 @@ class LiveCameraWorker:
             state["verifying"] = True
 
         def drain():
-            from visionharness.runtime.pipeline_runner import run_event_pipeline
+            from visionharness.runtime.pipeline_runner import MAX_TRACK_MEMORY_SECONDS, run_event_pipeline
 
             while True:
                 with self.lock:
@@ -1795,17 +1795,31 @@ class LiveCameraWorker:
                         state["verifying"] = False
                         return
                     event_classes, event_time, snapshot, event_track, frame, coordinates = queue.popleft()
+                    memory = state.setdefault("track_memory", {})
+                    remembered = {
+                        key: seen for key, seen in memory.get(event_track, {}).items()
+                        if 0 <= event_time - seen <= MAX_TRACK_MEMORY_SECONDS
+                    }
                 try:
                     cards = []
                     passed, result = run_event_pipeline(
                         rule["pipeline"], frame=frame, box_xyxy=coordinates,
                         rule_label=rule["label"], detected_classes=event_classes,
                         card_callback=cards.append,
+                        event_timestamp=event_time,
+                        track_memory=remembered,
                     )
                     result["cards"] = cards
                     completed = self._finish_pipeline(
                         rule, state, event_classes, 1, event_time, snapshot, [event_track], passed, result,
                     )
+                    if result["track_memory"]:
+                        with self.lock:
+                            if self._rule_states.get(rule_id) is state:
+                                memory.pop(event_track, None)
+                                memory[event_track] = result["track_memory"]
+                                if len(memory) > 1024:
+                                    memory.pop(next(iter(memory)))
                     if completed and rule.get("unique_tracks_only"):
                         state["track_alerted"].add(event_track)
                         if len(state["track_alerted"]) > 5000:
@@ -2023,6 +2037,7 @@ class LiveCameraWorker:
         passed, result = run_event_pipeline(
             pipeline, frame=frame, box_xyxy=box, detected_classes=classes,
             count=1 if object_crop else len(indices), card_callback=cards.append,
+            event_timestamp=time.time(),
         )
         return {
             "status": "previewed",
@@ -2031,7 +2046,7 @@ class LiveCameraWorker:
             "logs": result["logs"],
             "cards": cards,
             "trace": result["trace"],
-            "scope": "Latest inferred frame. This samples processing steps without evaluating the live trigger or writing outputs.",
+            "scope": "Latest inferred frame with empty track memory. This previews processing steps without evaluating the live trigger or writing outputs.",
         }
 
     def read_current_ocr(self, min_conf: float = 0.45) -> Dict[str, Any]:
