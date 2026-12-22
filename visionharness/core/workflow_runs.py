@@ -53,10 +53,23 @@ def record_run(session_id, rule, event_time, track_ids, classes, count, status, 
         "finished_at": time.time(),
     }
     with closing(_connect()) as db, db:
-        db.execute(
+        cursor = db.execute(
             "INSERT INTO runs(session_id, rule_id, timestamp, status, payload) VALUES (?, ?, ?, ?, ?)",
             (session_id, rule["rule_id"], event_time, status, json.dumps(payload)),
         )
+        return cursor.lastrowid
+
+
+def finish_alert(run_id, *, alert_id=None, error=None):
+    with closing(_connect()) as db, db:
+        row = db.execute("SELECT payload FROM runs WHERE id = ?", (run_id,)).fetchone()
+        payload = json.loads(row[0])
+        payload["alert_id"] = alert_id
+        payload["finished_at"] = time.time()
+        if error:
+            payload["trace"].append({"type": "emit_alert", "error": error})
+        db.execute("UPDATE runs SET status = ?, payload = ? WHERE id = ?",
+                   ("error" if error else "completed", json.dumps(payload), run_id))
 
 
 def _query(session_id, rule_id):

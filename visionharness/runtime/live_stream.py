@@ -1843,7 +1843,7 @@ class LiveCameraWorker:
             print(f"[Workflow] Could not journal failure: {store_error}")
 
     def _finish_pipeline(self, rule, state, classes, count, timestamp, snapshot, track_ids, passed, result):
-        from visionharness.core.workflow_runs import record_run
+        from visionharness.core.workflow_runs import finish_alert, record_run
 
         with self.lock:
             if not self.is_running or self._rule_states.get(rule["rule_id"]) is not state:
@@ -1856,16 +1856,27 @@ class LiveCameraWorker:
         if text:
             self.last_ocr_text = text
             self.last_ocr_ts = time.time()
-        alert_id = None
-        if passed and (result.get("legacy_alert") or result.get("emit_alert")):
-            image = snapshot() if callable(snapshot) else snapshot
-            alert_id = self._commit_rule_alert(
-                rule, state, classes, count, timestamp, image, track_ids=track_ids,
-                vlm_reason=result.get("vlm_reason") or None, ocr_text=text,
-            )
-        status = "completed" if passed else "error" if any(step.get("error") for step in result["trace"]) else "filtered"
-        record_run(self.session_id, rule, timestamp, track_ids, classes, count, status, result, alert_id=alert_id)
-        return bool(alert_id or result.get("logs"))
+        should_alert = passed and (result.get("legacy_alert") or result.get("emit_alert"))
+        if should_alert:
+            status = "alert_pending"
+        elif passed:
+            status = "completed"
+        else:
+            status = "error" if any(step.get("error") for step in result["trace"]) else "filtered"
+        run_id = record_run(self.session_id, rule, timestamp, track_ids, classes, count, status, result)
+        if should_alert:
+            try:
+                image = snapshot() if callable(snapshot) else snapshot
+                alert_id = self._commit_rule_alert(
+                    rule, state, classes, count, timestamp, image, track_ids=track_ids,
+                    vlm_reason=result.get("vlm_reason") or None, ocr_text=text,
+                )
+            except Exception as exc:
+                finish_alert(run_id, error=str(exc))
+                return bool(result.get("logs"))
+            finish_alert(run_id, alert_id=alert_id)
+            return True
+        return bool(result.get("logs"))
 
     def _commit_rule_alert(
         self,
