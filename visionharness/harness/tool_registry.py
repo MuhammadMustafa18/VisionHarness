@@ -134,11 +134,13 @@ class ToolRegistry:
             ),
             ToolSpec(
                 name="set_alert_rule",
-                description="Arm, add, list, remove, or clear real-time object detection alert rules on the active live stream. Supports multiple concurrent rules per camera, per-zone binding (zone_name), per-track dwell time (min_duration_sec), two-stage VLM false-positive verification (verify_prompt), and pre/post MP4 video clips (record_clip).",
+                description="Validate, preview, arm, and inspect live CCTV workflows and alert rules.",
                 input_schema={
                     "type": "object",
                     "properties": {
-                        "action": {"type": "string", "enum": ["set", "add", "remove", "list", "clear"], "description": "'set' replaces rules, 'add' appends a concurrent rule, 'remove' deletes by rule_id, 'list' shows active rules, 'clear' disarms all"},
+                        "action": {"type": "string", "enum": ["set", "add", "remove", "list", "clear", "validate", "preview", "runs", "export_logs"], "description": "validate checks prerequisites; preview samples pipeline steps; add arms alongside existing rules; set replaces rules; runs reads traces and logs; export_logs creates a CSV for rule_id."},
+                        "limit": {"type": "integer", "description": "Number of recent runs to return (default 10, max 100)."},
+                        "filename": {"type": "string", "description": "Optional CSV basename for export_logs, e.g. plates.csv."},
                         "rule_id": {"type": "string", "description": "Optional rule ID (required when action='remove')"},
                         "classes": {"type": "array", "items": {"type": "string"}, "description": "Class names to alert on, e.g. ['person'], ['car'], ['umbrella']"},
                         "cooldown_sec": {"type": "number", "description": "Minimum seconds between alerts (default 10)"},
@@ -162,6 +164,7 @@ class ToolRegistry:
                         "verify_prompt": {"type": "string", "description": "Optional two-stage VLM verification question to filter false positives before firing (e.g. 'Is a person actually climbing the fence or missing a hard hat?')"},
                         "record_clip": {"type": "boolean", "description": "If true (default), record a ~14s pre+post event MP4 clip alongside the alert snapshot"},
                         "unique_tracks_only": {"type": "boolean", "description": "If true, fire at most once per unique tracked object ID (prevents repeat alerts on the same stationary person/object)"},
+                        "per_track": {"type": "boolean", "description": "Run a separate pipeline for each eligible track at scene or zone presence, with optional dwell. Line pipelines already run per crossing track."},
                         "require_overlap_class": {"type": "string", "description": "Box-in-box pairing: only match primary class if a box of this class overlaps it (e.g. 'bicycle')"},
                         "missing_overlap_class": {"type": "string", "description": "Box-in-box negative pairing: only match primary class if NO box of this class overlaps it (e.g. 'helmet' on 'person')"},
                         "read_text": {"type": "boolean", "description": "Run generic OCR on the first matched object crop for an alert. Does not locate license plates, read each track separately, or write a file."},
@@ -173,7 +176,7 @@ class ToolRegistry:
                         "reference_threshold": {"type": "number", "description": "Optional cosine similarity threshold (default ~0.52 face, ~0.62 appearance)"},
                         "pipeline": {
                             "type": "array",
-                            "description": "Optional ordered n8n-style sequence of nodes run on the frozen event snapshot/crop before alerting. Node types: vlm_verify ({type, prompt, use_crop?}), crop_detect ({type, model, target_class?, conf?, require_match?}), ocr_read ({type, min_conf?, exclude?, include?}), reference_match ({type, reference_id, threshold?}), update_card ({type, id?, title, value_template?, status?, subtitle?}).",
+                            "description": "Ordered steps: vlm_verify(prompt,use_crop?), crop_detect(model,target_class?,conf?,require_match?), ocr_read(min_conf?,include?,exclude?), reference_match(reference_id,threshold?), update_card(id?,title?,value_template?,status?,subtitle?), if(field,op,value,then,else?), log_event(label?), emit_alert. Text fields ocr_text/vlm_reason support eq/contains; numeric count/ref_score/ocr_confidence support eq/gte/lte; boolean crop_detected supports eq. Explicit actions anywhere disable implicit alerts.",
                             "items": {"type": "object"},
                         },
                         "label": {"type": "string", "description": "Human-readable rule label"},

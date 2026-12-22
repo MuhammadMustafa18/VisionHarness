@@ -3,6 +3,7 @@
 import csv
 import json
 import os
+import re
 import sqlite3
 import time
 import uuid
@@ -60,24 +61,31 @@ def list_runs(session_id, rule_id=None, limit=20):
         ]
 
 
-def export_logs(session_id, rule_id):
-    name = f"workflow-logs-{uuid.uuid4().hex}.csv"
-    path = os.path.join(ALERTS_DIR, name)
+def export_logs(session_id, rule_id, filename="workflow-logs.csv"):
+    if not isinstance(filename, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.csv", filename, re.IGNORECASE):
+        return {"error": "Use a simple CSV filename such as plates.csv."}
+    export_dir = uuid.uuid4().hex
+    folder = os.path.join(ALERTS_DIR, "workflow-exports", export_dir)
+    path = os.path.join(folder, filename)
     count = 0
-    os.makedirs(ALERTS_DIR, exist_ok=True)
+    os.makedirs(folder, exist_ok=True)
     with closing(_connect()) as db:
         sql, args = _query(session_id, rule_id)
         try:
             with open(path, "x", encoding="utf-8-sig", newline="") as output:
                 writer = csv.writer(output)
-                writer.writerow(["run_id", "rule_id", "timestamp_utc", "track_ids", "classes", "label", "ocr_text", "reference", "reference_score", "verification"])
+                writer.writerow([
+                    "run_id", "rule_id", "timestamp_utc", "track_ids", "classes", "label",
+                    "ocr_text", "ocr_confidence", "crop_detected", "reference", "reference_score", "verification",
+                ])
                 for run_id, rule, timestamp, _, raw in db.execute(sql + " ORDER BY id", args):
                     event = json.loads(raw)
                     for log in event["logs"]:
                         values = [
                             run_id, rule, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(timestamp)),
                             ",".join(map(str, event["track_ids"])), ",".join(event["classes"]),
-                            log["label"], log["ocr_text"], log["ref_name"], log["ref_score"], log["vlm_reason"],
+                            log["label"], log["ocr_text"], log.get("ocr_confidence"), log.get("crop_detected"),
+                            log["ref_name"], log["ref_score"], log["vlm_reason"],
                         ]
                         writer.writerow([
                             "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@"))
@@ -88,4 +96,4 @@ def export_logs(session_id, rule_id):
             if os.path.isfile(path):
                 os.unlink(path)
             raise
-    return {"path": os.path.abspath(path), "url": f"/output/alerts/{name}", "rows": count}
+    return {"path": os.path.abspath(path), "url": f"/output/alerts/workflow-exports/{export_dir}/{filename}", "rows": count}

@@ -321,11 +321,23 @@ def _connect_camera_auto(tool_input: Dict[str, Any], workspace: Dict[str, Any]) 
 
 def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
     session_id = tool_input.get("session_id") or workspace.get("session_id") or "default_live"
+    action = (tool_input.get("action") or "set").lower()
+    if action in ("runs", "export_logs"):
+        from visionharness.core.workflow_runs import export_logs, list_runs
+
+        rule_id = tool_input.get("rule_id")
+        if action == "export_logs":
+            if not rule_id:
+                return {"error": "Provide the rule_id whose workflow logs should be exported."}
+            result = export_logs(session_id, rule_id, tool_input.get("filename") or "workflow-logs.csv")
+            return result if "error" in result else {"status": "exported", **result}
+        limit = max(1, min(100, int(tool_input.get("limit") or 10)))
+        return {"status": "ok", "session_id": session_id, "runs": list_runs(session_id, rule_id, limit)}
+
     worker = LiveStreamRegistry.get(session_id)
     if not worker:
         return {"error": f"No active live stream for session '{session_id}'. Connect a camera first."}
 
-    action = (tool_input.get("action") or "set").lower()
     if action == "clear":
         worker.clear_alert_rule()
         return {"status": "cleared", "session_id": session_id}
@@ -339,7 +351,7 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         removed = worker.remove_alert_rule(rid)
         return {"status": "removed" if removed else "not_found", "rule_id": rid, "rules": worker.list_alert_rules()}
 
-    if action not in ("set", "add"):
+    if action not in ("set", "add", "validate", "preview"):
         return {"error": f"Unsupported alert rule action '{action}'."}
 
     classes = tool_input.get("classes") or worker.spec.detector.classes
@@ -374,20 +386,25 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     reference_id = tool_input.get("reference_id")
     reference_threshold = tool_input.get("reference_threshold")
     pipeline = tool_input.get("pipeline")
+    per_track = bool(tool_input.get("per_track", False))
     rule_id = tool_input.get("rule_id")
     append = action == "add"
 
-    from visionharness.runtime.pipeline_runner import validate_event_pipeline
+    from visionharness.runtime.pipeline_runner import ACTION_TYPES, iter_pipeline_steps, validate_event_pipeline
 
     if pipeline is not None:
         error = validate_event_pipeline(pipeline)
         if error:
             return {"error": error}
-    steps = pipeline or []
+    steps = list(iter_pipeline_steps(pipeline or []))
     step_types = {step["type"] for step in steps}
-    requires_ocr = read_text or bool(ocr_include or ocr_exclude) or any(
+    requires_ocr = read_text or bool(ocr_include or ocr_exclude) or (not steps and any(
         keyword in name for name in classes for keyword in ("plate", "sign", "text", "label", "ocr")
-    )
+    ))
+    if per_track and (not steps or min_count != 1 or alert_on_absence):
+        return {"error": "per_track requires a pipeline and an individual-object trigger."}
+    if steps and requires_ocr:
+        return {"error": "Use ocr_read inside the pipeline instead of combining it with inline OCR settings."}
     if active_hours is not None and (
         not isinstance(active_hours, dict)
         or any(not _parse_hhmm(active_hours.get(key)) for key in ("start", "end"))
@@ -466,6 +483,17 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         if target_class and target_class not in available:
             return {"error": f"Secondary detector '{model_name}' does not support class '{target_class}'."}
 
+    output = {
+        "destination": "Workflow runs" if step_types & ACTION_TYPES else "Alerts",
+        "file_export": "log_event" in step_types,
+        "alert_possible": not (step_types & ACTION_TYPES) or "emit_alert" in step_types,
+    }
+    if action == "validate":
+        return {"status": "validated", "session_id": session_id, "output": output}
+    if action == "preview":
+        if not steps:
+            return {"error": "A pipeline is required to preview its steps."}
+        return worker.preview_event_pipeline(pipeline, classes, object_crop=not alert_on_absence and min_count == 1)
     rule = worker.set_alert_rule(
         classes=classes,
         cooldown_sec=cooldown_sec,
@@ -492,6 +520,7 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         reference_id=reference_id,
         reference_threshold=reference_threshold,
         pipeline=pipeline,
+        per_track=per_track,
         append=append,
         rule_id=rule_id,
         notify=bool(tool_input.get("notify", True)),
@@ -508,7 +537,7 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
         "rule": rule,
         "total_rules": len(all_rules),
         "trigger_scope": "line_crossing" if line_trigger else "zone" if zone_only else "scene",
-        "output": {"destination": "Alerts", "file_export": False},
+        "output": output,
         "limitations": limitations,
         "message": f"Alert '{rule['rule_id']}' armed for {rule['classes']} ({len(all_rules)} active rule(s)). No event has been verified by this call.",
     }

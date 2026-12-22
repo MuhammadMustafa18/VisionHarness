@@ -18,7 +18,7 @@ import datetime
 import threading
 from collections import deque
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import Optional, Dict, Any, Generator, List, Literal
 import cv2
 import numpy as np
@@ -1408,11 +1408,12 @@ class LiveCameraWorker:
             with self.lock:
                 rules_snapshot = list(self.alert_rules)
             alert_frame = None
+            render_event_frame = partial(self._render_overlays, raw, detections, labels, cur_inside_count)
 
             def get_alert_frame() -> np.ndarray:
                 nonlocal alert_frame
                 if alert_frame is None:
-                    alert_frame = self._render_overlays(raw, detections, labels, cur_inside_count)
+                    alert_frame = render_event_frame()
                 return alert_frame
 
             now_ts = time.time()
@@ -1427,6 +1428,7 @@ class LiveCameraWorker:
                     st["first_seen_time"] = None
                     st["track_first_seen"].clear()
                     st["track_last_seen"].clear()
+                    st.get("observations", {}).clear()
                     continue
 
                 lt = rule.get("line_trigger")
@@ -1443,9 +1445,11 @@ class LiveCameraWorker:
                             class_name = str(model_names.get(int(detections.class_id[index]), primary_cls)).lower()
                             if track_id < 0 or class_name not in rule["classes"]:
                                 continue
-                            self._trigger_rule_alert(
-                                rule, st, [class_name], 1, now_ts, get_alert_frame(),
-                                track_ids=[track_id], raw_frame=raw, box_xyxy=detections.xyxy[index].tolist(),
+                            if detections.confidence is not None and detections.confidence[index] < rule["min_confidence"]:
+                                continue
+                            self._queue_track_pipeline(
+                                rule, st, [class_name], now_ts, render_event_frame, [track_id],
+                                raw, detections.xyxy[index].tolist(),
                             )
                         continue
                     crossed = (
@@ -1564,7 +1568,7 @@ class LiveCameraWorker:
                         observations[tid] = (started, frames + 1)
                         if frames + 1 >= min_frames and now_ts - started >= min_dur:
                             self._queue_track_pipeline(
-                                rule, st, [name], now_ts, get_alert_frame(), [tid], raw, box.tolist(),
+                                rule, st, [name], now_ts, render_event_frame, [tid], raw, box.tolist(),
                             )
                     continue
 
@@ -1597,6 +1601,7 @@ class LiveCameraWorker:
                             now_ts,
                             get_alert_frame(),
                             track_ids=qualifying_tids,
+                            raw_frame=raw,
                         )
                     continue
 
@@ -1688,13 +1693,6 @@ class LiveCameraWorker:
             ann_copy = annotated.copy()
             box_copy = list(box_xyxy) if box_xyxy else None
 
-            def _upsert_card(card: Dict[str, Any]) -> None:
-                with self.lock:
-                    cid = card.get("id")
-                    existing = [c for c in self.dashboard_cards if c.get("id") != cid]
-                    existing.append(card)
-                    self.dashboard_cards = existing
-
             def _pipeline_task() -> None:
                 try:
                     from visionharness.runtime.pipeline_runner import run_event_pipeline
@@ -1706,8 +1704,9 @@ class LiveCameraWorker:
                         rule_label=str(rule.get("label") or "Alert"),
                         detected_classes=detected_classes,
                         count=count,
-                        card_callback=_upsert_card,
+                        card_callback=cards.append,
                     )
+                    ctx["cards"] = cards
                     self._finish_pipeline(rule, st, detected_classes, count, now_ts, ann_copy, track_ids, passed, ctx)
                     st["last_alert_time"] = now_ts
                 except Exception as exc:
@@ -1715,6 +1714,7 @@ class LiveCameraWorker:
                 finally:
                     st["verifying"] = False
 
+            cards = []
             threading.Thread(target=_pipeline_task, daemon=True).start()
             return
 
@@ -1796,13 +1796,13 @@ class LiveCameraWorker:
                         return
                     event_classes, event_time, snapshot, event_track, frame, coordinates = queue.popleft()
                 try:
+                    cards = []
                     passed, result = run_event_pipeline(
                         rule["pipeline"], frame=frame, box_xyxy=coordinates,
                         rule_label=rule["label"], detected_classes=event_classes,
-                        card_callback=lambda card: self.set_dashboard_cards(
-                            [existing for existing in self.dashboard_cards if existing.get("id") != card["id"]] + [card]
-                        ),
+                        card_callback=cards.append,
                     )
+                    result["cards"] = cards
                     completed = self._finish_pipeline(
                         rule, state, event_classes, 1, event_time, snapshot, [event_track], passed, result,
                     )
@@ -1834,18 +1834,23 @@ class LiveCameraWorker:
         with self.lock:
             if not self.is_running or self._rule_states.get(rule["rule_id"]) is not state:
                 return False
+            if passed and result.get("cards"):
+                cards = {card["id"]: card for card in self.dashboard_cards}
+                cards.update((card["id"], card) for card in result["cards"])
+                self.dashboard_cards = list(cards.values())
         text = result.get("ocr_text") or None
         if text:
             self.last_ocr_text = text
             self.last_ocr_ts = time.time()
         alert_id = None
         if passed and (result.get("legacy_alert") or result.get("emit_alert")):
+            image = snapshot() if callable(snapshot) else snapshot
             alert_id = self._commit_rule_alert(
-                rule, state, classes, count, timestamp, snapshot, track_ids=track_ids,
+                rule, state, classes, count, timestamp, image, track_ids=track_ids,
                 vlm_reason=result.get("vlm_reason") or None, ocr_text=text,
             )
-        record_run(self.session_id, rule, timestamp, track_ids, classes, count,
-                   "completed" if passed else "filtered", result, alert_id=alert_id)
+        status = "completed" if passed else "error" if any(step.get("error") for step in result["trace"]) else "filtered"
+        record_run(self.session_id, rule, timestamp, track_ids, classes, count, status, result, alert_id=alert_id)
         return bool(alert_id or result.get("logs"))
 
     def _commit_rule_alert(
@@ -1992,6 +1997,42 @@ class LiveCameraWorker:
     def get_latest_jpeg(self) -> Optional[bytes]:
         with self.lock:
             return self.last_jpeg_bytes
+
+    def preview_event_pipeline(self, pipeline, classes, *, object_crop):
+        from visionharness.runtime.pipeline_runner import run_event_pipeline
+
+        with self.lock:
+            frame = self._last_inferred_frame
+            detections = self._last_detections
+            names = self.model.names if self.model is not None else {}
+        if frame is None or detections is None:
+            return {"status": "waiting_for_sample", "message": "The detector has not produced a frame yet."}
+        if not isinstance(names, dict):
+            names = dict(enumerate(names))
+        indices = [
+            index for index, class_id in enumerate(detections.class_id if detections.class_id is not None else [])
+            if str(names.get(int(class_id), "")).lower() in classes
+        ]
+        if object_crop and not indices:
+            return {"status": "waiting_for_sample", "message": "No matching object in the latest inferred frame."}
+        box = None
+        if object_crop:
+            index = max(indices, key=lambda i: detections.confidence[i]) if detections.confidence is not None else indices[0]
+            box = detections.xyxy[index].tolist()
+        cards = []
+        passed, result = run_event_pipeline(
+            pipeline, frame=frame, box_xyxy=box, detected_classes=classes,
+            count=1 if object_crop else len(indices), card_callback=cards.append,
+        )
+        return {
+            "status": "previewed",
+            "sample_passed": passed,
+            "would_alert": passed and bool(result.get("legacy_alert") or result.get("emit_alert")),
+            "logs": result["logs"],
+            "cards": cards,
+            "trace": result["trace"],
+            "scope": "Latest inferred frame. This samples processing steps without evaluating the live trigger or writing outputs.",
+        }
 
     def read_current_ocr(self, min_conf: float = 0.45) -> Dict[str, Any]:
         """Run on-demand OCR on the latest raw frame of this live stream."""

@@ -6,7 +6,10 @@ import cv2
 import numpy as np
 
 
-CONDITION_FIELDS = {"ocr_text": str, "count": int, "ref_score": float, "vlm_reason": str}
+CONDITION_FIELDS = {
+    "ocr_text": str, "ocr_confidence": float, "count": int, "ref_score": float,
+    "vlm_reason": str, "crop_detected": bool,
+}
 ACTION_TYPES = {"log_event", "emit_alert"}
 
 
@@ -58,8 +61,12 @@ def validate_event_pipeline(steps: Any, depth: int = 0) -> Optional[str]:
         if kind == "if":
             field, op, value = step.get("field"), step.get("op"), step.get("value")
             field_type = CONDITION_FIELDS.get(field) if isinstance(field, str) else None
-            operators = ("eq", "contains") if field_type is str else ("eq", "gte", "lte")
-            valid_value = isinstance(value, str) if field_type is str else type(value) in (int, float)
+            if field_type is str:
+                operators, valid_value = ("eq", "contains"), isinstance(value, str)
+            elif field_type is bool:
+                operators, valid_value = ("eq",), type(value) is bool
+            else:
+                operators, valid_value = ("eq", "gte", "lte"), type(value) in (int, float)
             if field_type is None or op not in operators or not valid_value:
                 return f"Pipeline step {index} has an invalid condition field, operator, or value."
             for branch in ("then", "else"):
@@ -118,6 +125,8 @@ def run_event_pipeline(
         "detected_classes": list(detected_classes or []),
         "count": count,
         "ocr_text": "",
+        "ocr_confidence": 0.0,
+        "crop_detected": False,
         "vlm_reason": "",
         "ref_name": "",
         "ref_score": 0.0,
@@ -152,6 +161,8 @@ def run_event_pipeline(
             ctx["logs"].append({
                 "label": step.get("label") or ctx["rule_label"],
                 "ocr_text": ctx["ocr_text"],
+                "ocr_confidence": ctx["ocr_confidence"],
+                "crop_detected": ctx["crop_detected"],
                 "ref_name": ctx["ref_name"],
                 "ref_score": ctx["ref_score"],
                 "vlm_reason": ctx["vlm_reason"],
@@ -183,8 +194,9 @@ def run_event_pipeline(
 
             model_name = str(step["model"]).strip()
             target_cls = str(step.get("target_class") or "").strip().lower()
-            conf = float(step.get("conf") or 0.25)
+            conf = float(step.get("conf", 0.25))
             require_match = bool(step.get("require_match", True))
+            ctx["crop_detected"] = False
 
             try:
                 handle = ModelPool.acquire(model_name)
@@ -197,10 +209,11 @@ def run_event_pipeline(
                 best_xyxy = None
                 best_conf = -1.0
                 if boxes is not None and len(boxes) > 0:
+                    names = handle.model.names
                     for b in boxes:
                         cid = int(b.cls[0])
                         bconf = float(b.conf[0])
-                        cname = str(handle.model.names.get(cid, "")).lower()
+                        cname = str(names.get(cid, "") if isinstance(names, dict) else names[cid]).lower()
                         if target_cls and cname != target_cls:
                             continue
                         if bconf > best_conf:
@@ -212,15 +225,15 @@ def run_event_pipeline(
                         ctx["trace"].append({"step": idx, "type": stype, "passed": False, "reason": "invalid_crop"})
                         return False, ctx
                     ctx["crop"] = crop
+                    ctx["crop_detected"] = True
                     ctx["trace"].append({"step": idx, "type": stype, "passed": True, "conf": round(best_conf, 3)})
                 else:
                     ctx["trace"].append({"step": idx, "type": stype, "passed": not require_match, "reason": "no_match"})
                     if require_match:
                         return False, ctx
             except Exception as exc:
-                ctx["trace"].append({"step": idx, "type": stype, "passed": not require_match, "error": str(exc)})
-                if require_match:
-                    return False, ctx
+                ctx["trace"].append({"step": idx, "type": stype, "passed": False, "error": str(exc)})
+                return False, ctx
 
         elif stype == "ocr_read":
             from visionharness.runtime.ocr_reader import is_ocr_available, read_text
@@ -228,11 +241,12 @@ def run_event_pipeline(
             if not is_ocr_available():
                 ctx["trace"].append({"step": idx, "type": stype, "passed": False, "error": "ocr_unavailable"})
                 return False, ctx
-            min_conf = float(step.get("min_conf") or 0.45)
+            min_conf = float(step.get("min_conf", 0.45))
             res = read_text(ctx["crop"], min_conf=min_conf)
             txt = str(res.get("text") or "").strip()
             norm = txt.upper()
             ctx["ocr_text"] = txt
+            ctx["ocr_confidence"] = float(res.get("confidence") or 0.0)
 
             excl = [str(x).strip().upper() for x in (step.get("exclude") or []) if str(x).strip()]
             incl = [str(x).strip().upper() for x in (step.get("include") or []) if str(x).strip()]
@@ -241,7 +255,9 @@ def run_event_pipeline(
                 passed = False
             elif incl and (not norm or not any(inc in norm for inc in incl)):
                 passed = False
-            ctx["trace"].append({"step": idx, "type": stype, "passed": passed, "text": txt})
+            ctx["trace"].append({
+                "step": idx, "type": stype, "passed": passed, "text": txt, "confidence": ctx["ocr_confidence"],
+            })
             if not passed:
                 return False, ctx
 
