@@ -138,7 +138,8 @@ class ToolRegistry:
                 input_schema={
                     "type": "object",
                     "properties": {
-                        "action": {"type": "string", "enum": ["set", "add", "remove", "list", "clear", "validate", "preview", "runs", "export_logs"], "description": "validate checks prerequisites; preview samples pipeline steps; add arms alongside existing rules; set replaces rules; runs reads traces and logs; export_logs creates a CSV for rule_id."},
+                        "action": {"type": "string", "enum": ["set", "add", "remove", "list", "clear", "validate", "preview", "runs", "export_logs", "save_draft", "get_draft"], "description": "validate checks prerequisites; preview samples pipeline steps; add arms alongside existing rules; set replaces rules; runs reads traces and logs; export_logs creates a CSV; save_draft stores a plan and get_draft retrieves it."},
+                        "draft_id": {"type": "string", "description": "Saved configuration for get_draft, validate, preview, or add."},
                         "limit": {"type": "integer", "description": "Number of recent runs to return (default 10, max 100)."},
                         "filename": {"type": "string", "description": "Optional CSV basename for export_logs, e.g. plates.csv."},
                         "rule_id": {"type": "string", "description": "Optional rule ID (required when action='remove')"},

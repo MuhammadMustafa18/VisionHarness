@@ -20,7 +20,23 @@ def _connect():
         timestamp REAL NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL
     )""")
     db.execute("CREATE INDEX IF NOT EXISTS runs_by_rule ON runs(session_id, rule_id, id)")
+    db.execute("""CREATE TABLE IF NOT EXISTS drafts (
+        id TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at REAL NOT NULL, payload TEXT NOT NULL
+    )""")
     return db
+
+
+def save_draft(session_id, config):
+    draft_id = f"draft_{uuid.uuid4().hex}"
+    with closing(_connect()) as db, db:
+        db.execute("INSERT INTO drafts VALUES (?, ?, ?, ?)", (draft_id, session_id, time.time(), json.dumps(config)))
+    return draft_id
+
+
+def get_draft(session_id, draft_id):
+    with closing(_connect()) as db:
+        row = db.execute("SELECT payload FROM drafts WHERE session_id = ? AND id = ?", (session_id, draft_id)).fetchone()
+    return json.loads(row[0]) if row else None
 
 
 def record_run(session_id, rule, event_time, track_ids, classes, count, status, result, alert_id=None):

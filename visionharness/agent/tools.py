@@ -322,6 +322,33 @@ def _connect_camera_auto(tool_input: Dict[str, Any], workspace: Dict[str, Any]) 
 def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Dict[str, Any]:
     session_id = tool_input.get("session_id") or workspace.get("session_id") or "default_live"
     action = (tool_input.get("action") or "set").lower()
+    draft_id = tool_input.get("draft_id")
+    if action == "save_draft":
+        from visionharness.core.workflow_runs import save_draft
+        from visionharness.runtime.pipeline_runner import validate_event_pipeline
+
+        config = {key: value for key, value in tool_input.items() if key not in (
+            "action", "draft_id", "session_id", "rule_id", "filename", "limit",
+        )}
+        if "pipeline" in config:
+            error = validate_event_pipeline(config["pipeline"])
+            if error:
+                return {"error": error}
+        return {"status": "draft_saved", "draft_id": save_draft(session_id, config), "session_id": session_id}
+    if draft_id:
+        from visionharness.core.workflow_runs import get_draft
+
+        if action not in ("get_draft", "validate", "preview", "add"):
+            return {"error": "A draft_id can be used with get_draft, validate, preview, or add."}
+        config = get_draft(session_id, draft_id)
+        if config is None:
+            return {"error": "Workflow draft not found for this session."}
+        if action == "get_draft":
+            return {"status": "draft", "draft_id": draft_id, "config": config}
+        tool_input = {**config, "rule_id": "rule_" + draft_id.removeprefix("draft_")}
+    elif action == "get_draft":
+        return {"error": "Provide a draft_id to retrieve the saved configuration."}
+
     if action in ("runs", "export_logs"):
         from visionharness.core.workflow_runs import export_logs, list_runs
 
@@ -337,6 +364,10 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     worker = LiveStreamRegistry.get(session_id)
     if not worker:
         return {"error": f"No active live stream for session '{session_id}'. Connect a camera first."}
+    if draft_id and action == "add":
+        existing = next((rule for rule in worker.list_alert_rules() if rule["rule_id"] == tool_input["rule_id"]), None)
+        if existing:
+            return {"status": "already_armed", "session_id": session_id, "rule": existing}
 
     if action == "clear":
         worker.clear_alert_rule()
