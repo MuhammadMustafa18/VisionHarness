@@ -38,7 +38,7 @@ VisionOps is free, open-source software. Language model inference uses standard 
 - **1-Click Desktop Installer (Windows):** Standalone Tauri + Next.js desktop app with bundled Python CV sidecar and Pi/ACP agent bridge — download the `.exe` or `.msi` from [GitHub Releases](https://github.com/MuhammadMustafa18/VisionHarness/releases/latest) with zero terminal setup.
 - **Subscription-Powered Agent (ACP) & BYOK:** Bring your existing **Antigravity**, **Claude Code**, or **Codex** subscription via Agent Client Protocol (ACP) — or BYOK (OpenAI/Anthropic/Gemini/Ollama) — with live collapsible **Thinking / Thought** and tool-call observability in chat.
 - **OpenVINO Intel GPU (`xpu`) + COCO INT8 + Live Performance Controls:** Automatic OpenVINO/ONNX export & caching in `ModelPool` (with COCO-only INT8 quantization via `nncf`), decoupled display/inference threading, live **Detect stride (`1x`/`2x`/`3x`)** & **Input size (`320`/`480`/`640`)** controls, and hardware auto-profiles (`Lite`/`Standard`/`Full`).
-- **Composable n8n-Style Event Pipelines:** Chain arbitrary post-trigger nodes (`vlm_verify` → `crop_detect` → `ocr_read` → `reference_match` → `update_card`) on frozen event snapshots with zero live FPS penalty.
+- **Live Workflows:** Pi can save drafts, validate and preview pipelines, and arm rules that process each tracked object, branch on results, log events, or send alerts. Inspect traces and export records to CSV. [Live workflow guide](docs/LIVE_WORKFLOWS.md)
 - **On-Demand & Triggered RapidOCR:** Lightweight ONNX OCR (`read_ocr` tool + `ocr_exclude` allowlists / `ocr_include` watchlists) for license plates, signs, and labels.
 - **"Find This" Reference-Image Matching & Fall Detection:** Upload a face or appearance photo directly in chat (`+`) to match & label (`MATCH: <Name>`) tracked people/objects/vehicles, plus `horizontal_only` posture filtering for fall / man-down alerts.
 - **On-the-Fly Community Models (Hugging Face + Roboflow Universe):** Search, download, and hot-swap custom `.pt` weights (fire/smoke, PPE, plates, defects) or open-vocabulary **YOLO-World** without restarting the stream.
@@ -80,7 +80,7 @@ The vision agent decomposes requests, maps user concepts to detector classes, ch
 | :--- | :--- |
 | **Natural Language to CV (ACP + BYOK)** | Conversational agent powered by Antigravity / Claude Code / Codex (ACP) or BYOK turns plain English into deterministic live workflows & composable pipelines. |
 | **On-the-Fly Community Models** | Searches & hot-swaps YOLO `.pt` weights from **Hugging Face** and **Roboflow Universe** (plus **YOLO-World**), auto-exporting to **OpenVINO** (Intel GPU/CPU + COCO INT8). |
-| **Composable Event Pipelines** | Chain `vlm_verify`, `crop_detect` (secondary `.pt`), `ocr_read`, `reference_match`, and `update_card` on frozen event frames with zero live FPS impact. |
+| **Composable Event Pipelines** | Use model inference, OCR, visual verification, conditions, and track memory to create logs, dashboards, and alerts from live events. |
 | **Interactive Geometry Editor** | Drag polygon vertices, ignore/exclusion masks, and direction-aware tripwire lines (`in`/`out`/`both`) directly on live streams with border/fill sliders. |
 | **Live Stream Ingestion** | RTSP CCTV (TCP + sub-stream rewrite), IP Webcams, USB cameras, auto-looping YouTube URLs (`yt-dlp`), local MP4s, and browser tab sharing. |
 | **RapidOCR & Reference Matching** | On-demand/triggered ONNX OCR (`RapidOCR` with allowlist/watchlist) and visual "Find This" face/appearance matching (`MATCH: <Name>` boxes). |
