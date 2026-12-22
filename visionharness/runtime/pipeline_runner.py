@@ -1,22 +1,24 @@
-"""Composable n8n-style event pipeline runner for VisionHarness.
+"""Evaluate a bounded workflow against a single frozen live event."""
 
-Executes an arbitrary sequence of filter/enrich/action nodes on a frozen
-detection snapshot & crop in a background thread — zero impact on live FPS.
-
-Supported node types:
-  - vlm_verify      : {type, prompt, use_crop?}
-  - crop_detect     : {type, model, target_class?, conf?, require_match?}
-  - ocr_read        : {type, min_conf?, exclude?, include?}
-  - reference_match : {type, reference_id, threshold?}
-  - update_card     : {type, id?, title, value_template?, status?, subtitle?}
-"""
-
+from collections import deque
 from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
 
-def validate_event_pipeline(steps: Any) -> Optional[str]:
+CONDITION_FIELDS = {"ocr_text": str, "count": int, "ref_score": float, "vlm_reason": str}
+ACTION_TYPES = {"log_event", "emit_alert"}
+
+
+def iter_pipeline_steps(steps):
+    for step in steps:
+        yield step
+        if step["type"] == "if":
+            yield from iter_pipeline_steps(step["then"])
+            yield from iter_pipeline_steps(step.get("else", []))
+
+
+def validate_event_pipeline(steps: Any, depth: int = 0) -> Optional[str]:
     required_fields = {"vlm_verify": "prompt", "crop_detect": "model", "reference_match": "reference_id"}
     fields = {
         "vlm_verify": {"prompt", "use_crop"},
@@ -24,9 +26,12 @@ def validate_event_pipeline(steps: Any) -> Optional[str]:
         "ocr_read": {"min_conf", "include", "exclude"},
         "reference_match": {"reference_id", "threshold"},
         "update_card": {"id", "title", "value_template", "status", "subtitle"},
+        "if": {"field", "op", "value", "then", "else"},
+        "log_event": {"label"},
+        "emit_alert": set(),
     }
-    if not isinstance(steps, list):
-        return "pipeline must be an ordered list of steps."
+    if not isinstance(steps, list) or len(steps) > 32 or depth > 4:
+        return "Pipeline blocks must be lists of at most 32 steps, with at most four nested branches."
     for index, step in enumerate(steps, start=1):
         kind = step.get("type") if isinstance(step, dict) else None
         if not isinstance(kind, str) or kind not in fields:
@@ -37,7 +42,45 @@ def validate_event_pipeline(steps: Any) -> Optional[str]:
         field = required_fields.get(kind)
         if field and (not isinstance(step.get(field), str) or not step[field].strip()):
             return f"Pipeline step {index} ({kind}) requires {field}."
+        for key in ("conf", "min_conf", "threshold"):
+            if key in step and (type(step[key]) not in (int, float) or not 0 <= step[key] <= 1):
+                return f"Pipeline step {index} requires a number between 0 and 1 for {key}."
+        for key in ("exclude", "include"):
+            if key in step and (
+                not isinstance(step[key], list) or any(not isinstance(value, str) for value in step[key])
+            ):
+                return f"Pipeline step {index} requires a list of strings for {key}."
+        for key in ("use_crop", "require_match"):
+            if key in step and type(step[key]) is not bool:
+                return f"Pipeline step {index} requires a boolean for {key}."
+        if kind == "log_event" and "label" in step and not isinstance(step["label"], str):
+            return f"Pipeline step {index} requires a string label."
+        if kind == "if":
+            field, op, value = step.get("field"), step.get("op"), step.get("value")
+            field_type = CONDITION_FIELDS.get(field) if isinstance(field, str) else None
+            operators = ("eq", "contains") if field_type is str else ("eq", "gte", "lte")
+            valid_value = isinstance(value, str) if field_type is str else type(value) in (int, float)
+            if field_type is None or op not in operators or not valid_value:
+                return f"Pipeline step {index} has an invalid condition field, operator, or value."
+            for branch in ("then", "else"):
+                error = validate_event_pipeline(step.get(branch, [] if branch == "else" else None), depth + 1)
+                if error:
+                    return f"Step {index} {branch}: {error}"
+    if depth == 0 and sum(1 for _ in iter_pipeline_steps(steps)) > 64:
+        return "Pipeline must contain at most 64 steps across all branches."
     return None
+
+
+def _matches_condition(actual, expected, operator):
+    if isinstance(actual, str):
+        actual, expected = actual.strip().casefold(), expected.strip().casefold()
+    if operator == "contains":
+        return bool(expected) and expected in actual
+    if operator == "gte":
+        return actual >= expected
+    if operator == "lte":
+        return actual <= expected
+    return actual == expected
 
 
 def _safe_crop(frame: np.ndarray, xyxy: Optional[List[float]]) -> Optional[np.ndarray]:
@@ -79,6 +122,8 @@ def run_event_pipeline(
         "ref_name": "",
         "ref_score": 0.0,
         "trace": [],
+        "logs": [],
+        "emit_alert": False,
     }
 
     error = validate_event_pipeline(steps)
@@ -89,10 +134,35 @@ def run_event_pipeline(
         ctx["trace"].append({"passed": False, "error": "The event crop is outside the image or too small."})
         return False, ctx
 
-    for idx, step in enumerate(steps):
+    ctx["legacy_alert"] = not any(step["type"] in ACTION_TYPES for step in iter_pipeline_steps(steps))
+    remaining = deque(steps)
+    idx = -1
+    while remaining:
+        idx += 1
+        step = remaining.popleft()
         stype = str(step.get("type") or "").strip().lower()
 
-        if stype == "vlm_verify":
+        if stype == "if":
+            matched = _matches_condition(ctx[step["field"]], step["value"], step["op"])
+            branch = "then" if matched else "else"
+            ctx["trace"].append({"step": idx, "type": stype, "branch": branch})
+            remaining.extendleft(reversed(step.get(branch, [])))
+
+        elif stype == "log_event":
+            ctx["logs"].append({
+                "label": step.get("label") or ctx["rule_label"],
+                "ocr_text": ctx["ocr_text"],
+                "ref_name": ctx["ref_name"],
+                "ref_score": ctx["ref_score"],
+                "vlm_reason": ctx["vlm_reason"],
+            })
+            ctx["trace"].append({"step": idx, "type": stype, "passed": True})
+
+        elif stype == "emit_alert":
+            ctx["emit_alert"] = True
+            ctx["trace"].append({"step": idx, "type": stype, "passed": True})
+
+        elif stype == "vlm_verify":
             from visionharness.runtime.vlm_verifier import verify_alert_frame
 
             prompt = str(step.get("prompt") or "").strip()
