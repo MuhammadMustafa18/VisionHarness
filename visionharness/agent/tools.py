@@ -166,9 +166,17 @@ def _manage_live_stream(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -
         worker = LiveStreamRegistry.get(session_id)
         if not worker:
             return {"error": f"No active live stream for session '{session_id}'."}
-        spec_dict = tool_input.get("spec") or workspace.get("spec")
-        if not spec_dict:
-            return {"error": "spec is required to update live stream."}
+        spec_dict = tool_input.get("spec")
+        class_keys = [key for key in ("classes", "detector_classes") if key in tool_input]
+        if class_keys:
+            classes = tool_input[class_keys[0]]
+            if len(class_keys) != 1 or spec_dict is not None:
+                return {"error": "Provide either spec or one detector class list, not both."}
+            if not isinstance(classes, list) or not classes or any(not isinstance(name, str) or not name.strip() for name in classes):
+                return {"error": "classes must be a nonempty list of detector class names."}
+            spec_dict = {"detector": {"classes": classes}}
+        if not isinstance(spec_dict, dict) or not spec_dict:
+            return {"error": "Provide an explicit update, for example spec={\"detector\": {\"classes\": [\"car\"]}}."}
         base_spec = worker.spec.model_dump() if worker.spec else {"id": f"live_{session_id}"}
         if isinstance(spec_dict, dict):
             merged = dict(base_spec)
@@ -181,6 +189,8 @@ def _manage_live_stream(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -
                     merged[k] = v
             spec_dict = merged
         spec = WorkflowSpec.model_validate(spec_dict)
+        if spec.model_dump() == base_spec:
+            return {"status": "unchanged", "session_id": session_id, "spec": base_spec}
         try:
             worker.update_spec(spec)
         except (ValueError, RuntimeError) as exc:

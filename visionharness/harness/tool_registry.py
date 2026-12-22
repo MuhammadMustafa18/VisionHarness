@@ -126,6 +126,7 @@ class ToolRegistry:
                         "session_id": {"type": "string", "description": "Live stream session ID"},
                         "stream_url": {"type": "string", "description": "RTSP, HTTP-MJPEG URL, or webcam index ('0')"},
                         "spec": {"type": "object", "description": "Partial or full WorkflowSpec for update_spec"},
+                        "classes": {"type": "array", "items": {"type": "string"}, "description": "For update_spec, replace the detector class list while keeping other settings. Supply either classes or spec."},
                     },
                     "required": ["action"],
                 },

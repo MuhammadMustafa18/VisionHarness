@@ -380,6 +380,7 @@ function buildVisionTools(workspaceRef) {
           session_id: Type.Optional(Type.String({ description: "Live stream session ID" })),
           stream_url: Type.Optional(Type.String({ description: "RTSP or HTTP-MJPEG camera URL" })),
           spec: Type.Optional(Type.Record(Type.String(), Type.Any(), { description: "WorkflowSpec for update_spec" })),
+          classes: Type.Optional(Type.Array(Type.String(), { description: "For update_spec, replace detector classes while keeping other settings. Supply classes or spec." })),
         }),
       },
       workspaceRef
