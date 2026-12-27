@@ -21,8 +21,8 @@ datas = []
 binaries = []
 hiddenimports = []
 
-# Packages whose data files (model configs, YAMLs) are required at runtime.
-for pkg in ("ultralytics", "supervision", "cv2"):
+# Packages whose data files (model configs, YAMLs, docx templates) are required at runtime.
+for pkg in ("ultralytics", "supervision", "cv2", "docx"):
     try:
         d, b, h = collect_all(pkg)
         datas += d
@@ -50,6 +50,8 @@ hiddenimports += [
     "yt_dlp",
     "openvino",
     "rapidocr_onnxruntime",
+    "openpyxl",
+    "docx",
 ]
 
 a = Analysis(
