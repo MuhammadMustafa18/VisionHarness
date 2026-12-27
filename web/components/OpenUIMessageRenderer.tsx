@@ -3,6 +3,11 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Renderer } from "@openuidev/react-lang";
 import { ThemeProvider, openuiChatLibrary } from "@openuidev/react-ui";
+import { apiUrl } from "@/lib/api";
+
+function workflowOutputUrl(href: string) {
+  return /^\/output\/alerts\/workflow-(?:exports\/[a-f0-9]{32}\/[\w.-]+|evidence\/[a-f0-9]{32}\.jpg)$/i.test(href);
+}
 
 interface OpenUIMessageRendererProps {
   text: string;
@@ -80,7 +85,11 @@ export const OpenUIMessageRenderer: React.FC<OpenUIMessageRendererProps> = ({
             </ThemeProvider>
           </div>
         ) : (
-          <ReactMarkdown key={idx} remarkPlugins={[remarkGfm]}>
+          <ReactMarkdown key={idx} remarkPlugins={[remarkGfm]} components={{
+            a: ({ node: _node, href, ...props }) => href && workflowOutputUrl(href)
+              ? <a {...props} href={apiUrl(href)} target="_blank" rel="noreferrer" />
+              : <a {...props} href={href} />,
+          }}>
             {seg.content}
           </ReactMarkdown>
         )
