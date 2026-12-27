@@ -11,7 +11,7 @@ CONDITION_FIELDS = {
     "ocr_text": str, "ocr_confidence": float, "count": int, "ref_score": float,
     "vlm_reason": str, "crop_detected": bool,
 }
-ACTION_TYPES = {"log_event", "emit_alert"}
+ACTION_TYPES = {"log_event", "emit_alert", "save_snapshot"}
 BRANCH_TYPES = {"if", "if_recent"}
 TRACK_STATE_TYPES = {"remember", "if_recent"}
 MAX_TRACK_MEMORY_SECONDS = 3600
@@ -35,6 +35,7 @@ def validate_event_pipeline(steps: Any, depth: int = 0) -> Optional[str]:
         "update_card": {"id", "title", "value_template", "status", "subtitle"},
         "if": {"field", "op", "value", "then", "else"},
         "log_event": {"label"},
+        "save_snapshot": {"source"},
         "emit_alert": set(),
         "remember": {"key"},
         "if_recent": {"key", "seconds", "then", "else"},
@@ -64,6 +65,8 @@ def validate_event_pipeline(steps: Any, depth: int = 0) -> Optional[str]:
                 return f"Pipeline step {index} requires a boolean for {key}."
         if kind == "log_event" and "label" in step and not isinstance(step["label"], str):
             return f"Pipeline step {index} requires a string label."
+        if kind == "save_snapshot" and step.get("source", "frame") not in ("frame", "crop"):
+            return f"Pipeline step {index} requires source 'frame' or 'crop'."
         if kind in TRACK_STATE_TYPES:
             key = step.get("key")
             if not isinstance(key, str) or not key.strip() or len(key) > 64:
@@ -158,6 +161,7 @@ def run_event_pipeline(
         "ref_score": 0.0,
         "trace": [],
         "logs": [],
+        "snapshots": [],
         "emit_alert": False,
         "track_memory": dict(track_memory or {}),
     }
@@ -209,6 +213,15 @@ def run_event_pipeline(
                 "vlm_reason": ctx["vlm_reason"],
             })
             ctx["trace"].append({"step": idx, "type": stype, "passed": True})
+
+        elif stype == "save_snapshot":
+            source = step.get("source", "frame")
+            if source == "crop" and ctx["crop"] is ctx["frame"]:
+                ctx["trace"].append({"step": idx, "type": stype, "error": "No object crop is available."})
+                return False, ctx
+            trace = {"step": idx, "type": stype, "source": source, "planned": True}
+            ctx["trace"].append(trace)
+            ctx["snapshots"].append((trace, ctx[source]))
 
         elif stype == "emit_alert":
             ctx["emit_alert"] = True

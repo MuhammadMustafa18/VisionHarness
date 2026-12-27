@@ -1855,13 +1855,33 @@ class LiveCameraWorker:
         if text:
             self.last_ocr_text = text
             self.last_ocr_ts = time.time()
+        saved_snapshot = False
+        for trace, image in result.get("snapshots", []):
+            trace.pop("planned", None)
+            try:
+                evidence_dir = os.path.join(ALERTS_DIR, "workflow-evidence")
+                os.makedirs(evidence_dir, exist_ok=True)
+                filename = f"{uuid.uuid4().hex}.jpg"
+                path = os.path.join(evidence_dir, filename)
+                encoded, jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 88])
+                if not encoded:
+                    raise OSError("Could not encode the workflow screenshot.")
+                with open(path, "xb") as output:
+                    output.write(jpeg.tobytes())
+                trace.update(passed=True, image_url=f"/output/alerts/workflow-evidence/{filename}")
+                saved_snapshot = True
+            except (OSError, cv2.error) as exc:
+                trace.update(passed=False, error=str(exc))
         should_alert = passed and (result.get("legacy_alert") or result.get("emit_alert"))
+        has_error = any(step.get("error") for step in result["trace"])
         if should_alert:
             status = "alert_pending"
+        elif has_error:
+            status = "error"
         elif passed:
             status = "completed"
         else:
-            status = "error" if any(step.get("error") for step in result["trace"]) else "filtered"
+            status = "filtered"
         run_id = record_run(self.session_id, rule, timestamp, track_ids, classes, count, status, result)
         if should_alert:
             try:
@@ -1872,10 +1892,10 @@ class LiveCameraWorker:
                 )
             except Exception as exc:
                 finish_alert(run_id, error=str(exc))
-                return bool(result.get("logs"))
+                return saved_snapshot or bool(result.get("logs"))
             finish_alert(run_id, alert_id=alert_id)
             return True
-        return bool(result.get("logs"))
+        return saved_snapshot or bool(result.get("logs"))
 
     def _commit_rule_alert(
         self,
