@@ -39,6 +39,24 @@ def get_draft(session_id, draft_id):
     return json.loads(row[0]) if row else None
 
 
+def list_drafts(session_id, limit=20):
+    with closing(_connect()) as db:
+        rows = db.execute(
+            "SELECT id, created_at, payload FROM drafts WHERE session_id = ? ORDER BY created_at DESC LIMIT ?",
+            (session_id, limit),
+        ).fetchall()
+    return [
+        {"draft_id": draft_id, "created_at": created_at, **json.loads(payload)}
+        for draft_id, created_at, payload in rows
+    ]
+
+
+def delete_draft(session_id, draft_id):
+    with closing(_connect()) as db, db:
+        cursor = db.execute("DELETE FROM drafts WHERE session_id = ? AND id = ?", (session_id, draft_id))
+        return cursor.rowcount > 0
+
+
 def record_run(session_id, rule, event_time, track_ids, classes, count, status, result, alert_id=None):
     payload = {
         "label": rule.get("label"),

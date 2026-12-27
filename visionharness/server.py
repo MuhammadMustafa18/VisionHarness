@@ -846,6 +846,74 @@ def update_live_spec(session_id: str, spec: WorkflowSpec):
     return {"status": "not_found"}
 
 
+@app.get("/api/live/{session_id}/workflows")
+def get_live_workflows(session_id: str):
+    """Return armed rules, saved drafts, detector info, and recent traces for the visual workflow canvas."""
+    from visionharness.core.workflow_runs import list_drafts, list_runs
+
+    worker = LiveStreamRegistry.get(session_id)
+    rules = worker.list_alert_rules() if worker else []
+    detector = (
+        {
+            "model": worker.spec.detector.model,
+            "classes": list(worker.spec.detector.classes or []),
+            "confidence": worker.spec.detector.confidence,
+        }
+        if worker and worker.spec and worker.spec.detector
+        else None
+    )
+    zones = [z.name for z in (worker.spec.zones or [])] if worker and worker.spec else []
+    lines = [l.name for l in (worker.spec.lines or [])] if worker and worker.spec else []
+    drafts = list_drafts(session_id, limit=20)
+    runs = list_runs(session_id, rule_id=None, limit=30)
+    return {
+        "session_id": session_id,
+        "stream_online": bool(worker and worker.is_connected),
+        "detector": detector,
+        "zones": zones,
+        "lines": lines,
+        "rules": rules,
+        "drafts": drafts,
+        "runs": runs,
+    }
+
+
+@app.post("/api/live/{session_id}/workflows/arm")
+def arm_live_workflow(session_id: str, payload: Dict[str, Any]):
+    """Promote a saved draft (by draft_id) to an armed live rule using the existing validation path."""
+    from visionharness.agent.tools import _set_alert_rule
+
+    draft_id = payload.get("draft_id")
+    if not draft_id:
+        raise HTTPException(status_code=400, detail="draft_id is required")
+    result = _set_alert_rule(
+        {"action": "add", "draft_id": draft_id, "session_id": session_id},
+        {"session_id": session_id},
+    )
+    if "error" in result:
+        raise HTTPException(status_code=400, detail=result["error"])
+    return result
+
+
+@app.delete("/api/live/{session_id}/workflows/rules/{rule_id}")
+def delete_live_workflow_rule(session_id: str, rule_id: str):
+    """Remove an armed live alert rule."""
+    worker = LiveStreamRegistry.get(session_id)
+    if not worker:
+        raise HTTPException(status_code=404, detail="Live stream not found.")
+    removed = worker.remove_alert_rule(rule_id)
+    return {"status": "removed" if removed else "not_found", "rule_id": rule_id}
+
+
+@app.delete("/api/live/{session_id}/workflows/drafts/{draft_id}")
+def delete_live_workflow_draft(session_id: str, draft_id: str):
+    """Delete a saved workflow draft."""
+    from visionharness.core.workflow_runs import delete_draft
+
+    removed = delete_draft(session_id, draft_id)
+    return {"status": "removed" if removed else "not_found", "draft_id": draft_id}
+
+
 @app.post("/api/live/{session_id}/push-frame")
 async def push_live_frame(session_id: str, request: Request):
     """Ingests a JPEG frame pushed from browser tab/screen capture."""

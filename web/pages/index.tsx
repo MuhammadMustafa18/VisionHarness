@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Head from "next/head";
 import { OpenUIMessageRenderer } from "@/components/OpenUIMessageRenderer";
 import GeometryEditor from "@/components/GeometryEditor";
+import WorkflowCanvas from "@/components/WorkflowCanvas";
 import { SettingsModal } from "@/components/SettingsModal";
 import { apiFetch, apiUrl, DEFAULT_API_BASE, getServerConfig, saveServerConfig } from "@/lib/api";
 import {
@@ -61,7 +62,8 @@ import {
   AlertTriangle,
   ChevronDown,
   MessageSquare,
-  Minus
+  Minus,
+  GitBranch
 } from "lucide-react";
 
 const COCO_CLASS_SUGGESTIONS = [
@@ -486,6 +488,7 @@ export default function VisionHarnessApp() {
   const [isLiveConnecting, setIsLiveConnecting] = useState(false);
   const [isLiveFullscreen, setIsLiveFullscreen] = useState(false);
   const [showLiveGeometryEditor, setShowLiveGeometryEditor] = useState(false);
+  const [showWorkflowCanvas, setShowWorkflowCanvas] = useState(false);
   const [isTabSharing, setIsTabSharing] = useState(false);
   const [liveFeedNonce, setLiveFeedNonce] = useState(0);
   useEffect(() => {
@@ -2688,7 +2691,7 @@ Capabilities:
       </aside>
 
       {/* Main Center Canvas (Minimalist Charcoal Black / Solid White in Light Mode) */}
-      <main className="flex-1 flex flex-col bg-[#09090b] overflow-hidden">
+      <main className="relative flex-1 flex flex-col bg-[#09090b] overflow-hidden">
         
         {/* Top Minimal Header / Custom Frameless Titlebar (t3code style) */}
         <header
@@ -3732,6 +3735,7 @@ Capabilities:
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <div className={showWorkflowCanvas ? "hidden" : "contents"}>
                       {livePreviewModeError && (
                         <span role="status" className="text-xs text-red-300">{livePreviewModeError}</span>
                       )}
@@ -3829,11 +3833,41 @@ Capabilities:
                         <RefreshCw className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.6} />
                         <span>Switch</span>
                       </button>
+                      </div>
                     </div>
                   </div>
 
+                  <div className="h-10 px-4 flex items-center shrink-0 border-b border-white/[0.07] bg-[#0c0c0f]">
+                    <button
+                      type="button"
+                      onClick={() => setShowWorkflowCanvas((visible) => !visible)}
+                      title={showWorkflowCanvas ? "Return to live CCTV" : "Show this camera's workflow"}
+                      className="h-7 px-3 rounded-full vh-liquid-glass text-zinc-200 hover:bg-white/[0.1] text-xs font-medium flex items-center gap-1.5"
+                    >
+                      {showWorkflowCanvas ? <Video className="w-3.5 h-3.5" /> : <GitBranch className="w-3.5 h-3.5" />}
+                      <span>{showWorkflowCanvas ? "Back to CCTV" : "Workflow"}</span>
+                    </button>
+                  </div>
+
                   {/* Live Video Viewport (or Interactive Zone/Line Editor) */}
-                  <div className="flex-1 flex flex-col items-center justify-center p-5 bg-zinc-950 overflow-y-auto relative">
+                  {showWorkflowCanvas && (
+                    <div className="flex-1 min-h-0 min-w-0 overflow-hidden">
+                      <WorkflowCanvas
+                        key={activeSessionId}
+                        sessionId={activeSessionId}
+                        onClose={() => setShowWorkflowCanvas(false)}
+                        onRulesChanged={() => {
+                          apiFetch(`/api/live/${activeSessionId}/telemetry`, { cache: "no-store" })
+                            .then((response) => (response.ok ? response.json() : null))
+                            .then((telemetry) => {
+                              if (Array.isArray(telemetry?.alert_rules)) setLiveAlertRules(telemetry.alert_rules);
+                            })
+                            .catch(() => {});
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div className={showWorkflowCanvas ? "hidden" : "flex-1 flex flex-col items-center justify-center p-5 bg-zinc-950 overflow-y-auto relative"}>
                     {(modelPoolStats as any)?.exporting?.message && (
                       <div className="mb-3 px-3.5 py-2 rounded-full vh-liquid-glass border border-[#0A84FF]/40 text-xs text-zinc-100 flex items-center gap-2 shadow-lg">
                         <Loader2 className="w-3.5 h-3.5 text-[#0A84FF] animate-spin shrink-0" strokeWidth={2} />
@@ -3872,7 +3906,7 @@ Capabilities:
                           }}
                         />
                       </div>
-                    ) : (
+                    ) : !showWorkflowCanvas && (
                     <div className="relative w-full max-w-4xl max-h-[78vh] aspect-[16/9] rounded-2xl bg-black border border-white/[0.1] shadow-2xl flex items-center justify-center">
                       <img
                         src={apiUrl(`/api/live/${activeSessionId}/feed?t=${liveFeedNonce}`)}
@@ -4873,6 +4907,7 @@ Capabilities:
 
           </div>
         )}
+
       </main>
 
       {/* Model Download Progress Notification */}

@@ -14,6 +14,7 @@
     "@openuidev/react-ui": "^0.20.6",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-opener": "^2.7.2",
+    "@xyflow/react": "^13.1.0",
     "clsx": "^2.1.1",
     "lucide-react": "^1.70.0",
     "next": "16.4.5",
