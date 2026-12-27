@@ -101,6 +101,7 @@ async function getModelConfig() {
 }
 
 const VISIONOPS_DECISION_CHECKS = `DECISION CHECKS (apply before the workflow instructions below):
+- Build the ordered pipeline as JSON objects with a "type" field on every step. Node options are specific to that type. For a color-filtered plate read, the pipeline shape is [{"type":"vlm_verify","prompt":"Is this vehicle yellow?","use_crop":true},{"type":"crop_detect","model":"<resolved path>","target_class":"<model plate class>","require_match":true},{"type":"ocr_read"},{"type":"log_event","label":"Yellow car plate"}]. Supply the car class in the rule's top-level "classes", and place the human-readable rule name in "label". Use require_match only on crop_detect. If the model is already cached, reuse it and skip hub search.
 - Separate the requested outcome into source, target, trigger, processing, and destination. Check the active stream and available tools before changing anything. For read-only questions, use read-only tools. On stop requests, stop only the requested rule, alerting, or stream.
 - Use the current detector for classes it supports. For specialized targets, prefer a compatible model trained for the task, verify its actual classes, and test on the scene when the tools allow. An extension or a hub search result alone is not validation. Treat open-vocabulary detection or VLM guesses as provisional. Use an explicitly selected secondary model for crop tasks; cache it with activate=false while keeping the live tracker.
 - Arm a rule only after the required geometry, model, inputs, and supported processing steps are confirmed. Preserve existing rules with action=add unless the user asks to replace them. Do not change the user's detector if a required downstream step is already known to be unavailable.
@@ -447,7 +448,14 @@ function buildVisionTools(workspaceRef) {
           require_overlap_class: Type.Optional(Type.String({ description: "Box-in-box pairing: only match if overlapping a box of this class" })),
           missing_overlap_class: Type.Optional(Type.String({ description: "Box-in-box negative pairing: only match if NOT overlapping a box of this class (e.g. 'helmet' on 'person')" })),
           label: Type.Optional(Type.String({ description: "Human-readable rule label" })),
-          pipeline: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Any()), {
+          pipeline: Type.Optional(Type.Array(Type.Object({
+            type: Type.Union([
+              Type.Literal("vlm_verify"), Type.Literal("crop_detect"), Type.Literal("ocr_read"),
+              Type.Literal("reference_match"), Type.Literal("update_card"), Type.Literal("if"),
+              Type.Literal("log_event"), Type.Literal("emit_alert"), Type.Literal("remember"),
+              Type.Literal("if_recent"),
+            ]),
+          }, { additionalProperties: true }), {
             description: "Ordered steps: vlm_verify(prompt,use_crop?), crop_detect(model,target_class?,conf?,require_match?), ocr_read(min_conf?,include?,exclude?), reference_match(reference_id,threshold?), update_card(id?,title?,value_template?,status?,subtitle?), if(field,op,value,then,else?), log_event(label?), emit_alert, remember(key), if_recent(key,seconds,then,else?). Track memory requires recurring per-track events. Text fields ocr_text/vlm_reason support eq/contains; numeric count/ref_score/ocr_confidence support eq/gte/lte; boolean crop_detected supports eq. Explicit actions anywhere disable implicit alerts.",
           })),
           session_id: Type.Optional(Type.String({ description: "Optional live stream session ID" })),

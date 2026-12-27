@@ -179,7 +179,14 @@ class ToolRegistry:
                         "pipeline": {
                             "type": "array",
                             "description": "Ordered steps: vlm_verify(prompt,use_crop?), crop_detect(model,target_class?,conf?,require_match?), ocr_read(min_conf?,include?,exclude?), reference_match(reference_id,threshold?), update_card(id?,title?,value_template?,status?,subtitle?), if(field,op,value,then,else?), log_event(label?), emit_alert, remember(key), if_recent(key,seconds,then,else?). Track memory requires recurring per-track events. Text fields ocr_text/vlm_reason support eq/contains; numeric count/ref_score/ocr_confidence support eq/gte/lte; boolean crop_detected supports eq. Explicit actions anywhere disable implicit alerts.",
-                            "items": {"type": "object"},
+                            "items": {
+                                "type": "object",
+                                "properties": {"type": {"type": "string", "enum": [
+                                    "vlm_verify", "crop_detect", "ocr_read", "reference_match", "update_card",
+                                    "if", "log_event", "emit_alert", "remember", "if_recent",
+                                ]}},
+                                "required": ["type"],
+                            },
                         },
                         "label": {"type": "string", "description": "Human-readable rule label"},
                         "session_id": {"type": "string", "description": "Optional live stream session ID"},
