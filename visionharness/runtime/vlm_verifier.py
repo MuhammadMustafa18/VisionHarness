@@ -90,7 +90,7 @@ def _call_anthropic_vision(
 
 def _call_gemini_vision(jpeg_bytes: bytes, prompt_text: str, timeout_sec: float) -> str:
     api_key = os.getenv("GEMINI_API_KEY")
-    model = os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
+    model = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
     if not api_key:
         raise RuntimeError("No Gemini key configured")
 
