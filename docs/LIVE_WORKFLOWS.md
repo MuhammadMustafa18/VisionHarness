@@ -37,6 +37,12 @@ Example pipeline for reading every plate and alerting on one. The model path and
 
 Each queued track event gets its own frozen frame, crop, results, and trace. Track memory belongs to the current rule and tracker lifetime. Workflows containing `log_event` or `emit_alert` only emit alerts on branches that request them and complete successfully. Older pipelines retain implicit alert behavior. Exact OCR comparison ignores case and surrounding whitespace. Plate formatting and OCR errors can still affect matches.
 
+## Screenshots and reports
+
+Use `{"type": "save_snapshot", "source": "frame"}` after the condition that identifies the desired object to save the full camera frame. Use `"source": "crop"` for the current object or detected plate crop. This action saves an image independently of any alert. Put it before a watchlist branch if you want evidence for both matching and nonmatching plates. Preview shows which snapshots would be saved without creating files.
+
+Ask Pi for a report such as “Export every plate read on Camera 1 today to plates.xlsx” or “Make a Word report with screenshots of the plates that triggered alerts.” The `export_report` tool accepts a filename ending in `.xlsx`, `.docx`, `.csv`, `.md`, or `.txt`. Word reports embed available evidence. The report includes only events the camera already recorded.
+
 ## Engineering priorities
 
 | Work | Measure of completion |

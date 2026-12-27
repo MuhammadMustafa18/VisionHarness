@@ -106,7 +106,8 @@ const VISIONOPS_DECISION_CHECKS = `DECISION CHECKS (apply before the workflow in
 - Use the current detector for classes it supports. For specialized targets, prefer a compatible model trained for the task, verify its actual classes, and test on the scene when the tools allow. An extension or a hub search result alone is not validation. Treat open-vocabulary detection or VLM guesses as provisional. Use an explicitly selected secondary model for crop tasks; cache it with activate=false while keeping the live tracker.
 - Arm a rule only after the required geometry, model, inputs, and supported processing steps are confirmed. Preserve existing rules with action=add unless the user asks to replace them. Do not change the user's detector if a required downstream step is already known to be unavailable.
 - Match the trigger to the goal: occupancy, unique tracks, crossings, and delivered alerts are different measures. max_alerts limits recorded alerts. A line rule with a pipeline passes the crossing track's crop separately for each vehicle.
-- Use log_event for durable records. Use set_alert_rule(action="runs", rule_id=...) to show results in chat and export_logs to generate a CSV when requested. XLSX and scheduled exports are unavailable.
+- Use log_event for durable records. To save a screenshot without an alert, put {"type":"save_snapshot","source":"frame"} after the check that identifies the object. Use source="crop" to save the current object or plate crop. Place it before any watchlist branch to keep evidence for all qualifying events. A preview never saves files.
+- Use set_alert_rule(action="export_report", filename="plates.xlsx", ocr_only=true) to export plate records. Choose .docx for a report with embedded saved images, .md or .txt for a text report, or .csv for a data file. Scope to the named camera and use rule_id or inclusive local start_date/end_date if requested. Use alerts_only for matching alerts only. Return a Markdown link using the exact url from the tool and give the actual row and embedded image counts. Screenshot evidence is available only if saved when the event occurred.
 - Use validate to check prerequisites without arming. For new model or crop workflows use preview to sample a live detection when available. Report a missing sample or a failed step accurately. Then use add to arm alongside existing rules, and use runs for observed results.
 - If setup must wait for the user to draw geometry, use save_draft with the proposed rule and keep the returned draft_id. When the user returns, validate that draft_id and arm it with add after prerequisites are ready.
 - Use per_track=true for separate object jobs in the scene or a zone. Draw a line only for a requested crossing. Use an aggregate trigger for counts and absence. For "log everything and alert on X", place log_event before an if step and emit_alert in its matching branch. Use eq for case-insensitive exact text matching.
@@ -405,6 +406,7 @@ function buildVisionTools(workspaceRef) {
               Type.Literal("preview"),
               Type.Literal("runs"),
               Type.Literal("export_logs"),
+              Type.Literal("export_report"),
               Type.Literal("save_draft"),
               Type.Literal("get_draft"),
             ])
@@ -412,7 +414,11 @@ function buildVisionTools(workspaceRef) {
           rule_id: Type.Optional(Type.String({ description: "Rule ID (required for action='remove')" })),
           draft_id: Type.Optional(Type.String({ description: "Saved configuration for get_draft, validate, preview, or add." })),
           limit: Type.Optional(Type.Integer({ description: "Number of recent workflow runs to return." })),
-          filename: Type.Optional(Type.String({ description: "Optional CSV basename for export_logs, e.g. plates.csv." })),
+          filename: Type.Optional(Type.String({ description: "Report basename including .csv, .xlsx, .docx, .md, or .txt. Required for export_report." })),
+          start_date: Type.Optional(Type.String({ description: "First local calendar day to export (YYYY-MM-DD, inclusive)." })),
+          end_date: Type.Optional(Type.String({ description: "Last local calendar day to export (YYYY-MM-DD, inclusive)." })),
+          ocr_only: Type.Optional(Type.Boolean({ description: "Export only records with OCR text." })),
+          alerts_only: Type.Optional(Type.Boolean({ description: "Export only events that created an alert." })),
           classes: Type.Optional(Type.Array(Type.String(), { description: "Class names to alert on, e.g. ['person']" })),
           cooldown_sec: Type.Optional(Type.Number({ description: "Minimum seconds between alerts (default 10)" })),
           min_confidence: Type.Optional(Type.Number({ description: "Minimum detection confidence 0.1-0.99 (default 0.55)" })),
@@ -452,11 +458,11 @@ function buildVisionTools(workspaceRef) {
             type: Type.Union([
               Type.Literal("vlm_verify"), Type.Literal("crop_detect"), Type.Literal("ocr_read"),
               Type.Literal("reference_match"), Type.Literal("update_card"), Type.Literal("if"),
-              Type.Literal("log_event"), Type.Literal("emit_alert"), Type.Literal("remember"),
+              Type.Literal("log_event"), Type.Literal("emit_alert"), Type.Literal("remember"), Type.Literal("save_snapshot"),
               Type.Literal("if_recent"),
             ]),
           }, { additionalProperties: true }), {
-            description: "Ordered steps: vlm_verify(prompt,use_crop?), crop_detect(model,target_class?,conf?,require_match?), ocr_read(min_conf?,include?,exclude?), reference_match(reference_id,threshold?), update_card(id?,title?,value_template?,status?,subtitle?), if(field,op,value,then,else?), log_event(label?), emit_alert, remember(key), if_recent(key,seconds,then,else?). Track memory requires recurring per-track events. Text fields ocr_text/vlm_reason support eq/contains; numeric count/ref_score/ocr_confidence support eq/gte/lte; boolean crop_detected supports eq. Explicit actions anywhere disable implicit alerts.",
+            description: "Ordered steps: vlm_verify(prompt,use_crop?), crop_detect(model,target_class?,conf?,require_match?), ocr_read(min_conf?,include?,exclude?), reference_match(reference_id,threshold?), update_card(id?,title?,value_template?,status?,subtitle?), if(field,op,value,then,else?), log_event(label?), save_snapshot(source?: frame or crop), emit_alert, remember(key), if_recent(key,seconds,then,else?). Track memory requires recurring per-track events. Text fields ocr_text/vlm_reason support eq/contains; numeric count/ref_score/ocr_confidence support eq/gte/lte; boolean crop_detected supports eq. Explicit actions anywhere disable implicit alerts.",
           })),
           session_id: Type.Optional(Type.String({ description: "Optional live stream session ID" })),
         }),

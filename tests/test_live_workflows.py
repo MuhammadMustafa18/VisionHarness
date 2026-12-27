@@ -3,6 +3,7 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
@@ -22,6 +23,60 @@ def plate_workflow():
 
 
 class LiveWorkflowTests(unittest.TestCase):
+    def test_snapshot_only_action_and_portable_plate_reports(self):
+        from docx import Document
+        from openpyxl import load_workbook
+
+        worker = LiveCameraWorker("camera-test", "demo.mp4")
+        worker.is_running = True
+        rule = {"rule_id": "plates", "label": "Plate report"}
+        state = worker._new_rule_state()
+        worker._rule_states["plates"] = state
+        frame = np.zeros((32, 32, 3), dtype=np.uint8)
+        pipeline = [{"type": "ocr_read"}, {"type": "save_snapshot", "source": "crop"}, {"type": "log_event"}]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.multiple(workflow_runs, DATA_DIR=tmp, ALERTS_DIR=tmp),
+            patch("visionharness.runtime.live_stream.ALERTS_DIR", tmp),
+            patch("visionharness.core.workflow_reports.list_alerts", return_value=[]),
+            patch("visionharness.runtime.ocr_reader.is_ocr_available", return_value=True),
+            patch("visionharness.runtime.ocr_reader.read_text", return_value={"text": "=00123", "confidence": 0.9}),
+            patch.object(worker, "_commit_rule_alert") as alert,
+        ):
+            passed, result = run_event_pipeline(pipeline, frame, box_xyxy=[4, 4, 28, 28])
+            self.assertTrue(passed)
+            self.assertTrue(result["trace"][1]["planned"])
+            self.assertFalse((Path(tmp) / "workflow-evidence").exists())
+            self.assertTrue(worker._finish_pipeline(rule, state, ["car"], 1, time.time(), frame, [5], passed, result))
+            alert.assert_not_called()
+            run = workflow_runs.list_runs("camera-test", "plates")[0]
+            image = Path(tmp) / "workflow-evidence" / run["trace"][1]["image_url"].rsplit("/", 1)[-1]
+            self.assertTrue(image.is_file())
+            self.assertIsNone(run["alert_id"])
+
+            def report(filename, **options):
+                response = _set_alert_rule(
+                    {"action": "export_report", "filename": filename, "ocr_only": True, **options},
+                    {"session_id": "camera-test"},
+                )
+                self.assertEqual(response["status"], "exported")
+                return response
+
+            workbook = report("plates.xlsx")
+            book = load_workbook(workbook["path"], read_only=True)
+            try:
+                cell = tuple(book.active.iter_rows(min_row=2, max_row=2))[0][5]
+                self.assertEqual((cell.value, cell.data_type), ("=00123", "s"))
+            finally:
+                book.close()
+            word = report("plates.docx")
+            self.assertEqual((word["rows"], word["images_embedded"]), (1, 1))
+            self.assertEqual(len(Document(word["path"]).inline_shapes), 1)
+            for extension in ("md", "txt", "csv"):
+                self.assertEqual(report(f"plates.{extension}")["rows"], 1)
+            self.assertEqual(report("alerts.xlsx", alerts_only=True)["rows"], 0)
+            self.assertEqual(report("old.txt", end_date="2000-01-01")["rows"], 0)
+
     def test_draft_survives_between_turns_and_arming_is_repeatable(self):
         worker = LiveCameraWorker("camera-test", "demo.mp4")
         worker.spec.detector.classes = ["car"]

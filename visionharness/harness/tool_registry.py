@@ -139,10 +139,14 @@ class ToolRegistry:
                 input_schema={
                     "type": "object",
                     "properties": {
-                        "action": {"type": "string", "enum": ["set", "add", "remove", "list", "clear", "validate", "preview", "runs", "export_logs", "save_draft", "get_draft"], "description": "validate checks prerequisites; preview samples pipeline steps; add arms alongside existing rules; set replaces rules; runs reads traces and logs; export_logs creates a CSV; save_draft stores a plan and get_draft retrieves it."},
+                        "action": {"type": "string", "enum": ["set", "add", "remove", "list", "clear", "validate", "preview", "runs", "export_logs", "export_report", "save_draft", "get_draft"], "description": "validate checks prerequisites; preview samples pipeline steps; add arms alongside existing rules; set replaces rules; runs reads traces and logs; export_report generates a downloadable report; export_logs creates a CSV; save_draft stores a plan and get_draft retrieves it."},
                         "draft_id": {"type": "string", "description": "Saved configuration for get_draft, validate, preview, or add."},
                         "limit": {"type": "integer", "description": "Number of recent runs to return (default 10, max 100)."},
-                        "filename": {"type": "string", "description": "Optional CSV basename for export_logs, e.g. plates.csv."},
+                        "filename": {"type": "string", "description": "For export_report, provide a basename with .xlsx, .docx, .md, .txt, or .csv. DOCX embeds saved screenshots."},
+                        "start_date": {"type": "string", "description": "First local calendar day to export (YYYY-MM-DD, inclusive)."},
+                        "end_date": {"type": "string", "description": "Last local calendar day to export (YYYY-MM-DD, inclusive)."},
+                        "ocr_only": {"type": "boolean", "description": "Export only records with OCR text."},
+                        "alerts_only": {"type": "boolean", "description": "Export only events that created an alert."},
                         "rule_id": {"type": "string", "description": "Optional rule ID (required when action='remove')"},
                         "classes": {"type": "array", "items": {"type": "string"}, "description": "Explicit trigger object classes for per-track or crossing pipelines, such as ['car'] for a vehicle crop pipeline."},
                         "cooldown_sec": {"type": "number", "description": "Minimum seconds between alerts (default 10)"},
@@ -178,12 +182,12 @@ class ToolRegistry:
                         "reference_threshold": {"type": "number", "description": "Optional cosine similarity threshold (default ~0.52 face, ~0.62 appearance)"},
                         "pipeline": {
                             "type": "array",
-                            "description": "Ordered steps: vlm_verify(prompt,use_crop?), crop_detect(model,target_class?,conf?,require_match?), ocr_read(min_conf?,include?,exclude?), reference_match(reference_id,threshold?), update_card(id?,title?,value_template?,status?,subtitle?), if(field,op,value,then,else?), log_event(label?), emit_alert, remember(key), if_recent(key,seconds,then,else?). Track memory requires recurring per-track events. Text fields ocr_text/vlm_reason support eq/contains; numeric count/ref_score/ocr_confidence support eq/gte/lte; boolean crop_detected supports eq. Explicit actions anywhere disable implicit alerts.",
+                            "description": "Ordered steps: vlm_verify(prompt,use_crop?), crop_detect(model,target_class?,conf?,require_match?), ocr_read(min_conf?,include?,exclude?), reference_match(reference_id,threshold?), update_card(id?,title?,value_template?,status?,subtitle?), if(field,op,value,then,else?), log_event(label?), save_snapshot(source?: frame or crop), emit_alert, remember(key), if_recent(key,seconds,then,else?). Track memory requires recurring per-track events. Text fields ocr_text/vlm_reason support eq/contains; numeric count/ref_score/ocr_confidence support eq/gte/lte; boolean crop_detected supports eq. Explicit actions anywhere disable implicit alerts.",
                             "items": {
                                 "type": "object",
                                 "properties": {"type": {"type": "string", "enum": [
                                     "vlm_verify", "crop_detect", "ocr_read", "reference_match", "update_card",
-                                    "if", "log_event", "emit_alert", "remember", "if_recent",
+                                    "if", "log_event", "emit_alert", "remember", "if_recent", "save_snapshot",
                                 ]}},
                                 "required": ["type"],
                             },

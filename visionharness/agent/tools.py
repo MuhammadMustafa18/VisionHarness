@@ -359,6 +359,14 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
     elif action == "get_draft":
         return {"error": "Provide a draft_id to retrieve the saved configuration."}
 
+    if action == "export_report":
+        from visionharness.core.workflow_reports import export_report
+
+        return export_report(
+            session_id, filename=tool_input.get("filename"), rule_id=tool_input.get("rule_id"),
+            start_date=tool_input.get("start_date"), end_date=tool_input.get("end_date"),
+            ocr_only=bool(tool_input.get("ocr_only")), alerts_only=bool(tool_input.get("alerts_only")),
+        )
     if action in ("runs", "export_logs"):
         from visionharness.core.workflow_runs import export_logs, list_runs
 
@@ -535,7 +543,8 @@ def _set_alert_rule(tool_input: Dict[str, Any], workspace: Dict[str, Any]) -> Di
 
     output = {
         "destination": "Workflow runs" if step_types & ACTION_TYPES else "Alerts",
-        "file_export": "log_event" in step_types,
+        "file_export": bool(step_types & {"log_event", "save_snapshot"}),
+        "saves_screenshots": "save_snapshot" in step_types,
         "alert_possible": not (step_types & ACTION_TYPES) or "emit_alert" in step_types,
     }
     if action == "validate":
